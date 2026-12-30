@@ -2,6 +2,7 @@
 // the file formats.
 //
 //   render-<Name> <preset number> <bpm> <out.f32> <in.f32>             effects
+//   render-<Name> <preset number> <bpm> <out.f32> <in.f32> demo        effects, as in a demo
 //   render-<Name> <preset number> <bpm> <out.f32> riff:<name> <beats>  instruments
 //   render-<Name> <preset number> <bpm> <out.f32> notes:<beat,length,note,velocity;...> <beats>
 //                                                                      instruments, any tune
@@ -205,6 +206,28 @@ static bool writeAudio(const char* path, const Audio& audio) {
   return fclose(file) == 0;
 }
 
+// ---- Playing a clip ----
+
+// The last argument only makes the compiler try the version below first.
+template <class D>
+Audio playDemo(D& plugin, const Audio& in, const std::vector<double>& params, const Run& song,
+               long) {
+  return stream(plugin, in, params, song);
+}
+
+// Note Catcher leaves the sound alone, so it hears the clip once and then plays along with it.
+template <class D>
+auto playDemo(D& plugin, const Audio& in, std::vector<double> params, const Run& song,
+              int) -> decltype(plugin.finish(params.data()), Audio()) {
+  params[D::kCatch] = 1;
+  stream(plugin, in, params, song);
+  plugin.finish(params.data());
+  params[D::kCatch] = 0;
+  params[D::kPreview] = 1;
+  params[D::kPreviewLevel] = D::kParams[D::kPreviewLevel].max;
+  return stream(plugin, in, params, song);
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "info") {
     printInfo();
@@ -236,5 +259,11 @@ int main(int argc, char** argv) {
   } else if (!readAudio(source.c_str(), in)) {
     return 2;
   }
-  return writeAudio(outPath, run<Plugin>(in, preset<Plugin>(presetIndex), song)) ? 0 : 1;
+  auto plugin = std::make_unique<Plugin>();
+  plugin->reset(song.sr, song.block);
+  const std::vector<double> params = preset<Plugin>(presetIndex);
+  const bool isDemo = argc > 5 && std::string(argv[5]) == "demo";
+  const Audio out =
+      isDemo ? playDemo(*plugin, in, params, song, 0) : stream(*plugin, in, params, song);
+  return writeAudio(outPath, out) ? 0 : 1;
 }

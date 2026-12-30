@@ -21,6 +21,9 @@ DEFAULT_PLUGINS = [
     "BeatKeys",
     "RobotChoir",
     "VowelChops",
+    "SampleKeys",
+    "Slowed",
+    "NoteCatcher",
 ]
 WAVEFORM_BARS = 150
 

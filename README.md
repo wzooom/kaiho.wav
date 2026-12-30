@@ -10,6 +10,9 @@ Free Audio Units for GarageBand on Mac. Early work in progress: nothing here is 
 | Beat Keys | Plays a whole drum groove while you hold one key |
 | Robot Choir | Turns a voice into a robot choir, with its own chords built in |
 | Vowel Chops | Sings short vocal chops from the keyboard, with no samples |
+| Sample Keys | Plays one sound across the whole keyboard, with every key lasting the same time |
+| Slowed | Slows a track down and adds reverb |
+| Note Catcher | Hears the tune on a track and hands it back as notes |
 
 To install a plugin, see [INSTALL.txt](INSTALL.txt). To build or add one, see [AGENTS.md](AGENTS.md).
 Code follows [docs/code-style.md](docs/code-style.md), and every change gets a [review](docs/code-review.md).
