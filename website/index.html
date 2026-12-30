@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>kaiho.wav</title>
-<meta name="claude:search" content="Interactive website prototype for a free library of GarageBand Audio Unit plugins. A liquid chrome star floats over a pixel-blackletter wordmark; visitors hear before-and-after clips of three plugins, flip each effect on or off, play a chord keyboard, choose presets and spin the star. The page is a pale pixel-dithered gradient with the effect off and floods with flowing color with it on, and a menu switches between four color schemes. Includes the plugin library, before-and-after waveforms and Mac install steps. Also a plugin store, landing page, Y2K chrome.">
+<meta name="claude:search" content="Interactive website prototype for a free library of GarageBand Audio Unit plugins. A liquid chrome star floats over a pixel-blackletter wordmark; visitors hear before-and-after clips of three plugins, flip each effect on or off, play a chord keyboard, choose presets, tick the plugins to download and spin the star. The page is a pale pixel-dithered gradient with the effect off and floods with flowing color with it on, and a menu switches between four color schemes. Includes the plugin library, a download picker, before-and-after waveforms and Mac install steps. Also a plugin store, landing page, Y2K chrome.">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500;700&family=Jacquard+24&display=swap">
 <style>
@@ -187,13 +187,14 @@ footer p{margin-right:auto;align-self:center}
 @media(max-width:460px){ol{grid-template-columns:minmax(0,1fr)}li svg{aspect-ratio:16/9}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::after{transition:none!important}}
 </style>
+<link rel="stylesheet" href="picker.css">
 </head>
 <body>
 <header class="hero" id="top">
  <canvas class="layer" id="rings" aria-hidden="true"></canvas>
  <h1 class="word" aria-label="kaiho.wav"><span aria-hidden="true">kaiho</span><span aria-hidden="true">.wav</span></h1>
  <canvas class="layer" id="star" aria-hidden="true"></canvas>
- <nav aria-label="Main"><a href="#top">kaiho.wav</a><div class="hues" id="hues" role="radiogroup" aria-label="Page colors"></div><a href="#library">Library</a><a href="#install">Install</a></nav>
+ <nav aria-label="Main"><a href="#top">kaiho.wav</a><div class="hues" id="hues" role="radiogroup" aria-label="Page colors"></div><a href="#library">Library</a><a href="#get">Download</a></nav>
  <p class="pitch">Free plugins for the things GarageBand can't do. Press play, then flip the switch.</p>
  <section class="dock" aria-label="Plugin player">
   <div class="tabs" id="tabs"></div>
@@ -209,7 +210,7 @@ footer p{margin-right:auto;align-self:center}
     <p id="say"></p>
    </div>
    <div id="demos" role="radiogroup" aria-label="Preset to hear"></div>
-   <button id="fx" role="switch" aria-checked="false"><i></i><span>Pump is off</span></button>
+   <button id="fx" role="switch" aria-checked="false"><i></i><span>Dotto is off</span></button>
   </div>
   <div id="more"></div>
  </section>
@@ -220,6 +221,13 @@ footer p{margin-right:auto;align-self:center}
  <div class="lead"><h2>The library</h2><p>Drag across a waveform to compare. The untouched sound is on the left, and the same sound through the plugin is on the right.</p></div>
  <div id="list"></div>
  <div class="more"><p>This is a preview, and there is nothing to download yet. You're hearing short clips made with each plugin, and the Easy Chords keyboard runs the plugin's own sound code in your browser. Presets named after artists are inspired by how they use an effect. The artists haven't made or endorsed them, and we'll rename or remove one if they ask.</p><p>Songs and samples in the clips, each shortened and played through the plugins:</p><ul id="songs"></ul></div>
+</section>
+
+<section class="band get" id="get">
+ <div class="lead"><h2>Take what you want</h2><p>Choose any plugins, or all of them. You get one installer with just the ones you chose, put together in your browser.</p></div>
+ <label class="all" for="every"><input type="checkbox" id="every">Select all</label>
+ <div id="picks"></div>
+ <div class="take"><button id="take" disabled>Download</button><p id="told" role="status"></p></div>
 </section>
 
 <section class="band dark" id="install">
@@ -239,11 +247,14 @@ footer p{margin-right:auto;align-self:center}
  <div><p>Kaihō, written 解放, is Japanese for liberation. That's the idea here.</p><p>A lot of people start making music in GarageBand because it's the one that's already there. Then they hit something it can't do, and the fix is a plugin they have to pay for.</p><p>Every plugin here is an original, made to fill one of those gaps, free to use in anything you make, with its source code open for anyone to read.</p></div>
 </section>
 </main>
-<footer><p>kaiho.wav. Not affiliated with Apple.</p><a href="#library">Library</a><a href="#install">Install</a><a href="#top">Back to the star</a></footer>
+<footer><p>kaiho.wav. Not affiliated with Apple.</p><a href="#library">Library</a><a href="#get">Download</a><a href="#install">Install</a><a href="#top">Back to the star</a></footer>
 <canvas id="trail" aria-hidden="true"></canvas>
 
 <script src="demos.js"></script>
 <script src="instruments.js"></script>
+<script src="downloads.js"></script>
+<script src="pkg.js"></script>
+<script src="picker.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i), root=document.body, calm=matchMedia('(prefers-reduced-motion:reduce)');
@@ -361,7 +372,7 @@ const at=(d,w,x)=>{const p=(w||!d.off?d.on:d.off).p;return p[Math.min(p.length-1
 /* ---------- controls ---------- */
 $('tabs').innerHTML=DEMOS.map((p,i)=>`<button data-p="${i}">${esc(p.name)}</button>`).join('')+'<div class="tools"><label for="vol">Volume<input type="range" id="vol" min="0" max="100" value="50"></label></div>';
 const what=d=>d.about?`${d.about}, on ${d.title}`:d.title;
-$('list').innerHTML=DEMOS.map((p,i)=>`<article class="plug"><div><p class="state">Version ${esc(p.version)}, not out yet</p><h3>${esc(p.name)}</h3><p>${esc(p.description)}</p><button data-try="${i}">${p.type==='instrument'?'Play it yourself':'Hear '+esc(p.name)}</button></div><div class="wave"><canvas${p.demos[0].off?'':` role="img" aria-label="${esc(p.name)} waveform"`}></canvas>${p.demos[0].off?`<input type="range" id="cmp${i}" min="0" max="100" value="50" aria-label="${esc(p.name)}: compare without and with the effect"><span>Without</span><span>With ${esc(p.name)}</span>`:`<span>${esc(p.demos[0].title)}, played through ${esc(p.name)}</span>`}</div><div class="presets"><b>Presets</b>${p.demos.map((d,k)=>p.demos.findIndex(e=>e.preset===d.preset)===k?`<button data-try="${i}" data-d="${k}">${esc(d.preset)}</button>`:'').join('')}</div><details><summary>What's new in ${esc(p.version)}</summary><dl>${LOG.map(l=>`<dt>${l[0]}</dt><dd>${l[1]}</dd>`).join('')}</dl></details></article>`).join('');
+$('list').innerHTML=DEMOS.map((p,i)=>`<article class="plug"><div><p class="state">Version ${esc(p.version)}, not out yet</p><h3>${esc(p.name)}</h3><p>${esc(p.description)}</p><button data-try="${i}">${p.type==='instrument'?'Play it yourself':'Hear '+esc(p.name)}</button><button class="add" data-add="${i}" aria-pressed="false">Add to download</button></div><div class="wave"><canvas${p.demos[0].off?'':` role="img" aria-label="${esc(p.name)} waveform"`}></canvas>${p.demos[0].off?`<input type="range" id="cmp${i}" min="0" max="100" value="50" aria-label="${esc(p.name)}: compare without and with the effect"><span>Without</span><span>With ${esc(p.name)}</span>`:`<span>${esc(p.demos[0].title)}, played through ${esc(p.name)}</span>`}</div><div class="presets"><b>Presets</b>${p.demos.map((d,k)=>p.demos.findIndex(e=>e.preset===d.preset)===k?`<button data-try="${i}" data-d="${k}">${esc(d.preset)}</button>`:'').join('')}</div><details><summary>What's new in ${esc(p.version)}</summary><dl>${LOG.map(l=>`<dt>${l[0]}</dt><dd>${l[1]}</dd>`).join('')}</dl></details></article>`).join('');
 $('songs').innerHTML=[...new Set(DEMOS.flatMap(p=>p.demos).filter(d=>d.url).map(credit))].map(c=>`<li>${c}</li>`).join('');
 function paint(){const c=PAL[C],s=(k,v)=>document.documentElement.style.setProperty(k,v);(lit()?c.on:c.off).forEach((v,i)=>root.style.setProperty('--g'+i,v));s('--ink',c.ink);s('--deep',c.deep);s('--v0',c.viv[0]);s('--v1',c.viv[1]);s('--tint',c.off[1]);if(R)tint();waves()}
 function ui(){
@@ -374,7 +385,7 @@ function ui(){
 }
 /* a preset changes the sound and leaves the visitor's key and scale alone */
 function usePreset(){const d=demo(),q=I().presets.find(x=>x.name===(d.about||d.preset));q?.values.forEach((x,i)=>{if(!I().params[i].mine)setPar(i,x)})}
-const save=()=>window.claude?.hot?.snapshot?.(()=>({p:S.p,on:S.on,d:S.d,c:C}));
+const save=()=>window.claude?.hot?.snapshot?.(()=>({p:S.p,on:S.on,d:S.d,c:C,k:picker.get()}));
 function pick(p,d=S.d[p],go=playing){const same=p===S.p&&d===S.d[p],moved=p!==S.p;if(moved&&inst())allOff();S.p=p;S.d[p]=d;if(inst()&&!same)usePreset();if(moved)node=null;ui();if(moved||inst())instUI();if(inst()&&ac)synth().catch(()=>{});save();if(!same||go!==playing){blend();if(go)setPlay(true)}}
 function toggle(){S.on=!S.on;blend();ui();kickV+=.5;save()}
 $('hues').innerHTML=PAL.map((c,i)=>`<label for="h${i}"><input type="radio" name="hue" id="h${i}" value="${i}"${i?'':' checked'} style="background:linear-gradient(90deg,${c.on})">${c.n}</label>`).join('');
@@ -386,6 +397,7 @@ $('play').onclick=()=>playing||$('play').lastElementChild.textContent==='Loading
 $('fx').onclick=toggle;
 $('list').onclick=e=>{const b=e.target.closest('[data-try]');if(!b)return;const p=+b.dataset.try;if(!S.on&&DEMOS[p].type!=='instrument')toggle();const own=DEMOS[p].type==='instrument'&&!b.dataset.d;if(own)setPlayOff();pick(p,b.dataset.d?+b.dataset.d:undefined,!own);$('top').scrollIntoView();(own?$('kb').firstElementChild:$('play')).focus({preventScroll:true})};
 $('list').oninput=()=>waves();
+const picker=setupPicker(DEMOS,()=>save());
 $('copy').onclick=async()=>{let m='Copied';try{await navigator.clipboard.writeText($('path').textContent)}catch{const r=document.createRange();r.selectNodeContents($('path'));getSelection().removeAllRanges();getSelection().addRange(r);m='Selected, press ⌘C'}$('copy').textContent=m;setTimeout(()=>$('copy').textContent='Copy path',1800)};
 
 /* ---------- drawings, all from the clips' real peaks ---------- */
@@ -493,7 +505,7 @@ function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-prev
  scope(pos);
  if(dt>.028&&!document.hidden){if(++slow>40&&q>.5){q=Math.max(.5,q*.8);slow=0;size()}}else slow=Math.max(0,slow-1);
 }
-function start(d){try{C=Math.max(0,PAL.findIndex(c=>c.n===localStorage.getItem('hue')))}catch{}if(d&&Array.isArray(d.d)&&d.d.length===DEMOS.length){S.p=clamp(d.p|0,0,DEMOS.length-1);S.on=!!d.on;S.d=d.d.map((x,i)=>clamp(x|0,0,DEMOS[i].demos.length-1));from=to=SHAPE[S.p];if(d.c!=null)C=clamp(d.c|0,0,PAL.length-1)}$('h'+C).checked=true;if(inst())usePreset();ui();instUI();size();document.fonts?.ready.then(size);requestAnimationFrame(frame)}
+function start(d){try{C=Math.max(0,PAL.findIndex(c=>c.n===localStorage.getItem('hue')))}catch{}if(d&&Array.isArray(d.d)&&d.d.length===DEMOS.length){S.p=clamp(d.p|0,0,DEMOS.length-1);S.on=!!d.on;S.d=d.d.map((x,i)=>clamp(x|0,0,DEMOS[i].demos.length-1));from=to=SHAPE[S.p];if(d.c!=null)C=clamp(d.c|0,0,PAL.length-1)}$('h'+C).checked=true;picker.set(d?.k);if(inst())usePreset();ui();instUI();size();document.fonts?.ready.then(size);requestAnimationFrame(frame)}
 window.claude?.hot?.ready?window.claude.hot.ready(start):start();
 }
 </script>

@@ -15,7 +15,8 @@ used = sorted(set(re.findall(r'[\w-]+\.mp3', (src/"demos.js").read_text())))
 (out/"audio").mkdir(parents=True, exist_ok=True)
 (out/"index.html").write_text(html)
 shutil.copyfile(src/"demos.js", out/"demos.js")
-shutil.copyfile(src/"instruments.js", out/"instruments.js")
+for f in ("instruments.js", "downloads.js", "pkg.js", "picker.js", "picker.css"): shutil.copyfile(src/f, out/f)
+if (src/"downloads").is_dir(): shutil.copytree(src/"downloads", out/"downloads", dirs_exist_ok=True)
 shutil.copytree(src/"instruments", out/"instruments", dirs_exist_ok=True)
 for f in used: shutil.copyfile(src/"audio"/f, out/"audio"/f)
 (out/"404.html").write_text('''<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found | kaiho.wav</title>
@@ -29,6 +30,7 @@ for f in used: shutil.copyfile(src/"audio"/f, out/"audio"/f)
   Cache-Control: public, max-age=86400
 ''')
 for f in re.findall(r'"file":"([\w-]+)"', (src/"instruments.js").read_text()): assert (out/"instruments"/f"{f}.wasm").stat().st_size > 1000, f
+for f in re.findall(r"file:'([^']+\.pkg)'", (src/"downloads.js").read_text().split('*/')[1]): assert (out/"downloads"/f).stat().st_size > 1000, f
 big = [p.name for p in out.rglob("*") if p.is_file() and p.stat().st_size > 25 * 2**20]
 assert used and not big, big                       # Cloudflare's limit is 25 MiB a file
 print(len(used), "clips, ready in", out)
