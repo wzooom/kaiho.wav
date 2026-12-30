@@ -4,16 +4,19 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-mapfile -t cpp_files < <(git ls-files --cached --others --exclude-standard '*.h' '*.cpp')
 failed=0
 
+format_cpp() {
+  git ls-files -z --cached --others --exclude-standard '*.h' '*.cpp' | xargs -0 clang-format "$@"
+}
+
 if [ "${1:-}" = "--fix" ]; then
-  clang-format -i "${cpp_files[@]}" || failed=1
+  format_cpp -i || failed=1
   ruff check --fix . || failed=1
   ruff format . || failed=1
   prettier --write --log-level warn . || failed=1
 else
-  clang-format --dry-run -Werror "${cpp_files[@]}" || failed=1
+  format_cpp --dry-run -Werror || failed=1
   ruff check . || failed=1
   ruff format --check . || failed=1
   prettier --check . || failed=1

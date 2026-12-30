@@ -25,7 +25,7 @@ rest, so these are the rules reviewers look for.
 
 - Say why, not what. Delete a comment that repeats the code.
 - Keep the ones that explain a choice, a unit, a formula's source, or a safety limit.
-- Write plain sentences. No banners, jokes, slogans, or notes about how the code was written or changed.
+- Write plain sentences. One short `---- Title ----` line may divide a long file. No jokes, slogans, or notes about how the code was written or changed.
 - No commented-out code. Git remembers it.
 
 ## Simplicity

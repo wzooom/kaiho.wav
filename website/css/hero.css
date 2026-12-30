@@ -1,4 +1,4 @@
-/* The first screen: moving background, title, star and menu. js/hero-layout.js sets --dock to the
+/* The first screen: moving background, title, star and menu. js/star/hero-layout.js sets --dock to the
    height of the player, so the title and the text can sit above it. */
 
 .hero {
