@@ -594,6 +594,20 @@ static void testNotSlides(Bench& t) {
     falls.latest = std::max(falls.latest, marks.latest);
   }
   t.expect(isRight(falls), "falling off the end of a note adds no note", describe(falls));
+
+  // Ten seconds that never rest on a note. No right answer, but one long note is a wrong one.
+  Player restless = playerAtBar9();
+  restless.slide = 0.3;
+  std::vector<int> turns;
+  for (int i = 0; i < 50; ++i)
+    turns.push_back(i % 2 ? 67 : 60);
+  Scenario scenario(restless);
+  double longest = 0;
+  const auto& caught = scenario.hear(render(restless, tuneOf(turns, 33, 0.4, 0.4)));
+  for (const auto& note : caught.notes)
+    longest = std::max(longest, note.length / 2);
+  t.expect(caught.notes.size() > 15 && longest < 1, "one slide after another is not one long note",
+           fmt("%d notes, the longest %.1f seconds", int(caught.notes.size()), longest));
 }
 
 static void testRange(Bench& t) {

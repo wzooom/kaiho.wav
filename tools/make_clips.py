@@ -358,7 +358,7 @@ def tune_clips():
     yield make_clip(x, "sung-tune", "A made-up singing voice", "voice", 110, 16, **OWN_WORK)
     x = tune(HUMMED_TUNE, 16, 100, hummed_tone, glide=0.05, vibrato=0.25)
     yield make_clip(
-        x, "hummed-tune", "A hummed tune, a little off the beat", "voice", 100, 16, **OWN_WORK
+        x, "hummed-tune", "Humming, a little off the beat", "voice", 100, 16, **OWN_WORK
     )
     x = tune(BASS_TUNE, 16, 124, bass_tone)
     yield make_clip(x, "bass-line", "Synth bass", "bass", 124, 16, **OWN_WORK)

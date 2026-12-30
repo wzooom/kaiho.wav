@@ -25,12 +25,12 @@ public:
   // Works through up to `budget` frames. Returns true when it has reached the end.
   bool work(const std::vector<Frame>& frames, double sensitivity, int budget) {
     const int count = int(frames.size());
-    const int first = mMeasured;
-    measure(frames);
+    // The newest frames could not be smoothed yet, so they are read again.
+    mRead = std::min(mRead, std::max(0, mMeasured - kSmoothing));
+    if (!measure(frames))
+      return false;
     if (sensitivity != mSensitivity || needsFreshStart())
       startAgain(sensitivity);
-    // The newest frames cannot be smoothed yet, so they are read again next time.
-    mRead = std::min(mRead, std::max(0, first - kSmoothing));
     budget = std::max(budget, 2 * kSmoothing + 1);
     for (; mRead < count && budget > 0; ++mRead, --budget)
       step(frames, mRead);
@@ -79,8 +79,11 @@ private:
 
   // ---- The whole take: loudness and tuning ----
 
-  void measure(const std::vector<Frame>& frames) {
-    for (; mMeasured < int(frames.size()); ++mMeasured) {
+  // Does a part of what is new. Returns true when it has reached the end.
+  bool measure(const std::vector<Frame>& frames) {
+    constexpr int kPerSlice = 5000;  // frames
+    const int end = std::min(int(frames.size()), mMeasured + kPerSlice);
+    for (; mMeasured < end; ++mMeasured) {
       mLoudest = std::max(mLoudest, frames[mMeasured].db());
       constexpr int kMoment = 5;       // frames
       constexpr double kSlowly = 0.6;  // semitones, which leaves out slides
@@ -88,6 +91,7 @@ private:
       mAllPitches.add(frames, mMeasured + 1 - kMoment, mMeasured + 1, kSlowly);
       mSteadyPitches.add(frames, mMeasured + 1 - kVibratoCycle, mMeasured + 1, kWidestVibrato);
     }
+    return mMeasured == int(frames.size());
   }
 
   // How far the notes are from true pitch, as an average that wraps round at half a semitone.
@@ -309,6 +313,7 @@ private:
   // to a note is the start of that note, whether it comes after a gap or straight from another
   // note. One that ends in silence is the end of the note it fell away from.
   void absorbSlides(std::vector<Segment>& segments, const std::vector<Frame>& frames) const {
+    constexpr int kLongestSlide = 40;  // frames, or a run of slides would become one long note
     std::vector<Segment> kept;
     int slideStart = -1;
     bool slideFollowsOn = false;
@@ -319,7 +324,9 @@ private:
       const bool comesFromNote = i > 0 && doesLeadOn(segments[i - 1], note, frames);
       isNewSound = !comesFromNote || (wasSliding && isNewSound);
       const bool leadsOn = i + 1 < segments.size() && doesLeadOn(note, segments[i + 1], frames);
-      if (leadsOn && isPassing(note, segments[i + 1].note > note.note, isNewSound, frames)) {
+      const bool isShort = !wasSliding || note.to - slideStart <= kLongestSlide;
+      if (leadsOn && isShort &&
+          isPassing(note, segments[i + 1].note > note.note, isNewSound, frames)) {
         if (!wasSliding) {
           slideStart = note.from;
           slideFollowsOn = note.followsOn;
