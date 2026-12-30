@@ -3,6 +3,8 @@
 //
 //   render-<Name> <preset number> <bpm> <out.f32> <in.f32>             effects
 //   render-<Name> <preset number> <bpm> <out.f32> riff:<name> <beats>  instruments
+//   render-<Name> <preset number> <bpm> <out.f32> notes:<beat,length,note,velocity;...> <beats>
+//                                                                      instruments, any tune
 //   render-<Name> info                                                 knobs and presets, as JSON
 #include <cstdlib>
 #include "check.h"
@@ -88,6 +90,26 @@ static Notes riff(const std::string& name, double beats) {
     }
   }
   return notes;
+}
+
+// Reads "beat,length,note,velocity;..." and stops at the first thing that isn't a note.
+static Notes parseNotes(const char* text) {
+  Notes notes;
+  Note note;
+  int length = 0;
+  while (sscanf(text, "%lf,%lf,%d,%lf%n", &note.beat, &note.length, &note.note, &note.velocity,
+                &length) == 4) {
+    notes.push_back(note);
+    text += length;
+    if (*text == ';') {
+      ++text;
+    }
+  }
+  return notes;
+}
+
+static bool startsWith(const std::string& text, const std::string& prefix) {
+  return text.rfind(prefix, 0) == 0;
 }
 
 // ---- Knobs and presets, as JSON ----
@@ -203,10 +225,13 @@ int main(int argc, char** argv) {
   }
 
   const std::string riffPrefix = "riff:";
+  const std::string notesPrefix = "notes:";
+  const bool playsRiff = startsWith(source, riffPrefix);
   Audio in;
-  if (source.rfind(riffPrefix, 0) == 0) {
+  if (playsRiff || startsWith(source, notesPrefix)) {
     const double beats = argc > 5 ? atof(argv[5]) : 16;
-    song.notes = riff(source.substr(riffPrefix.size()), beats);
+    song.notes = playsRiff ? riff(source.substr(riffPrefix.size()), beats)
+                           : parseNotes(source.c_str() + notesPrefix.size());
     in = silence(2, beats * 60 / song.bpm, song.sr);
   } else if (!readAudio(source.c_str(), in)) {
     return 2;

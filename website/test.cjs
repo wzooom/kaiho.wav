@@ -2,6 +2,7 @@
 //   node test.cjs <address>
 // Needs: npm install playwright && npx playwright install chromium
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
+const { checkPicker } = require('./test-picker.cjs');
 
 const url = process.argv[2] || 'http://localhost:8080/';
 
@@ -20,6 +21,15 @@ const SCREENS = [
   { width: 1360, height: 820 },
 ];
 const PIANO_KEYS = [...'AWSEDFTGYHUJKOLP'].map((letter) => `Key${letter}`);
+
+/** Each cursor's hot spot, and the plain cursor to fall back to. */
+const CURSOR_ENDINGS = {
+  body: '0 0, default',
+  '.hero': '15 15, grab',
+  '#play': '15 15, pointer',
+  '#vol': '15 15, ew-resize',
+  '#pick0': '0 0, default',
+};
 
 // Ear safety: these are the promises the page makes. Never loosen them to get a pass.
 const LOUDEST_PEAK = 0.6;
@@ -184,16 +194,34 @@ async function checkNotesEnd(browser) {
   await page.close();
 }
 
-async function checkPicker(browser) {
+async function checkCursors(browser) {
   const page = await openPage(browser, { width: 1200, height: 800 });
-  await page.click('#every');
-  const allChosen = await page.$$eval('#picks input', (boxes) => boxes.every((box) => box.checked));
-  const saysHowMany = /Download \d plugins/.test(await page.textContent('#take'));
-  check(allChosen && saysHowMany, 'select all chooses every plugin');
-  await page.click('#pick0');
-  const isPartial = await page.$eval('#every', (box) => !box.checked && box.indeterminate);
-  check(isPartial, 'leaving one out is shown');
+  const cursorOn = (selector) =>
+    page.$eval(selector, (element) => getComputedStyle(element).cursor);
+  await checkEveryControlHasACursor(page, 'on an effect');
+  for (const [selector, ending] of Object.entries(CURSOR_ENDINGS)) {
+    const pointsRight = (await cursorOn(selector)).endsWith(ending);
+    check(pointsRight, `the cursor on ${selector} points from the right spot`);
+  }
+
+  const cursorWhileOff = await cursorOn('body');
+  await page.click('#fx');
+  const changed = (await cursorOn('body')) !== cursorWhileOff;
+  check(changed, 'the cursor fills with color when the effect is on');
+
+  await page.click('[data-p="1"]');
+  await checkEveryControlHasACursor(page, 'on an instrument');
   await page.close();
+}
+
+async function checkEveryControlHasACursor(page, where) {
+  const controls = 'body, .hero, a, button, input, label, select, summary';
+  const missing = await page.$$eval(controls, (elements) =>
+    elements
+      .filter((element) => !getComputedStyle(element).cursor.includes('url('))
+      .map((element) => element.outerHTML.slice(0, 80)),
+  );
+  check(!missing.length, `every control has a pixel cursor ${where} ${missing}`);
 }
 
 async function main() {
@@ -202,7 +230,8 @@ async function main() {
     ...SCREENS.map((screen) => checkFits(browser, screen)),
     checkSound(browser),
     checkNotesEnd(browser),
-    checkPicker(browser),
+    checkCursors(browser),
+    checkPicker(browser, url, check),
   ]);
   await browser.close();
   if (failures.length) {

@@ -2,7 +2,8 @@ name: Build and test
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "clips/**", "website/**", ".github/workflows/website.yml"]
+    # pkg.js makes the installer, so it is tested here too.
+    paths: ["**", "!**.md", "!clips/**", "!website/**", "!.github/workflows/website.yml", "website/pkg.js"]
   workflow_dispatch:
 concurrency: { group: build, cancel-in-progress: false }   # a new push waits its turn, so it never throws away a Mac build already in line
 permissions: { contents: read }
@@ -24,20 +25,32 @@ jobs:
         with: { name: web, path: out/web, retention-days: 7 }
   mac:
     name: Audio Units
-    needs: sound          # Mac machines can take a while to get, so only use one on code that passes
-    runs-on: macos-26
-    timeout-minutes: 25   # stop a stuck build
+    needs: sound
+    # GitHub is short of free Apple silicon Macs (December 2026), so build on Intel. The plugins still
+    # hold both versions, and the next job tests them on Apple silicon.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: tools/bootstrap.sh
-      - name: Build for Apple Silicon and Intel
+      - name: Build for Apple silicon and Intel
         run: |
           which ninja || brew install ninja
           cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release -DIPLUG2_UNIVERSAL=ON -DIPLUG_DEPLOY_PLUGINS=OFF .
           ninja -C build
-      - name: Test with Apple's validator
-        run: tools/validate.sh build/out
-      - name: Package
-        run: tools/package.sh build/out dist
+      - run: tools/sign.sh build/out
+      - run: tools/package.sh build/out dist
       - uses: actions/upload-artifact@v4
         with: { name: plugins, path: dist, retention-days: 7 }
+      - name: Install, then test with Apple's validator
+        run: tools/validate.sh dist/all-plugins.pkg
+  apple-silicon:
+    name: Test on Apple silicon
+    needs: mac
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: plugins, path: dist }
+      - run: tools/validate.sh dist/all-plugins.pkg

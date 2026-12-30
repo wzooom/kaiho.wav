@@ -2,7 +2,7 @@
 #pragma once
 #include "gs.h"
 
-namespace pump {
+namespace dotto {
 
 class KickDetector {
 public:
@@ -53,4 +53,4 @@ private:
   bool mArmed = true;  // ready for another hit
 };
 
-}  // namespace pump
+}  // namespace dotto

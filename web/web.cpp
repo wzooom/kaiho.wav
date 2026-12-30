@@ -104,7 +104,7 @@ void EXPORT(event)(int type, int note, double value, int offset) {
 }
 
 void EXPORT(setTransport)(double bpm, double beat, int playing) {
-  if (bpm >= 20 && bpm <= 400)
+  if (bpm >= 5 && bpm <= 999)
     transport = {bpm, beat, playing != 0};
 }
 

@@ -1,6 +1,6 @@
-# make check-Pump   sound and ear-safety checks for one plugin
+# make check-Dotto   sound and ear-safety checks for one plugin
 # make check-all    the same, for every plugin
-# make demos-Pump   off and on demo clips into out/demos/Pump
+# make demos-Dotto   off and on demo clips into out/demos/Dotto
 # make web          browser builds of every plugin into out/web (needs WASI_SDK)
 PLUGINS := $(notdir $(patsubst %/plugin.json,%,$(wildcard plugins/*/plugin.json)))
 

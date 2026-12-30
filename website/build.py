@@ -2,6 +2,7 @@
 
 Stops with an error if anything the page needs is missing, so a broken site is never put online."""
 
+import json
 import re
 import shutil
 import sys
@@ -69,11 +70,23 @@ def check_instruments(out):
         check_size(out / "instruments" / f"{name}.wasm")
 
 
+def read_value(script):
+    """The JSON value a data script assigns, such as `const DEMOS = [...];`."""
+    match = re.search(r"const \w+ ?= ?([\[{].*[\]}]);?\s*$", script.read_text(), re.DOTALL)
+    require(match, f"{script} is not `const NAME = <JSON>;`")
+    return json.loads(match[1])
+
+
 def check_downloads(out):
-    script = (out / "downloads.js").read_text()
-    without_comments = re.sub(r"/\*.*?\*/", "", script, flags=re.DOTALL)
-    for name in re.findall(r"""file:\s*['"]([^'"]+\.pkg)['"]""", without_comments):
-        check_size(out / "downloads" / name)
+    downloads = read_value(out / "downloads.js")
+    plugins = {plugin["name"] for plugin in read_value(out / "demos.js")}
+    require(
+        not downloads or set(downloads) == plugins,
+        "downloads.js must list every plugin on the page, or none",
+    )
+    for name, part in downloads.items():
+        require(part["mb"] > 0, f"downloads.js gives no size for {name}")
+        check_size(out / "downloads" / part["file"])
 
 
 def check_size(path):

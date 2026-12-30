@@ -2,7 +2,7 @@
 #include "check.h"
 #include "dsp.h"
 
-using Plugin = PumpDSP;
+using Plugin = DottoDSP;
 
 static constexpr double kRate = 44100;
 static constexpr double kBpm = 120;
@@ -104,7 +104,7 @@ static bool ducksOnEveryKick(const Audio& out) {
 }
 
 static void checkFollowsKickOnAnotherTrack(Bench& bench) {
-  auto& bus = pump::KickBus::get();
+  auto& bus = dotto::KickBus::get();
   bus.clear();
   const Audio kick = testKicks();
   const Run song = songAtTestTempo();
@@ -124,7 +124,7 @@ static void checkFollowsKickOnAnotherTrack(Bench& bench) {
 // too late, but knows them all once the song loops.
 static void checkKickTrackPlayedLate(Bench& bench) {
   constexpr int kBlock = 512;
-  auto& bus = pump::KickBus::get();
+  auto& bus = dotto::KickBus::get();
   bus.clear();
   const Audio tone = testTone(441);
   const auto kickSettings = settingsForMode(Plugin::kImTheKick);
@@ -142,8 +142,8 @@ static void checkKickTrackPlayedLate(Bench& bench) {
                "follows from the second pass when the kick track is played late");
 
   stream(*kickPlugin, testKicks(4), kickSettings, song);
-  const bool oldHitGone = bus.latest(0, 2.0, 1.0) == pump::KickBus::kNone;
-  const bool newHitThere = bus.latest(0, 4.1, 0.5) != pump::KickBus::kNone;
+  const bool oldHitGone = bus.latest(0, 2.0, 1.0) == dotto::KickBus::kNone;
+  const bool newHitThere = bus.latest(0, 4.1, 0.5) != dotto::KickBus::kNone;
   bench.expect(oldHitGone && newHitThere, "forgets hits you deleted");
 }
 
@@ -157,7 +157,7 @@ static void checkLinksStaySeparate(Bench& bench) {
 }
 
 static void checkCountsEachKickOnce(Bench& bench) {
-  auto& bus = pump::KickBus::get();
+  auto& bus = dotto::KickBus::get();
   bus.clear();
   run<Plugin>(testKicks(1), settingsForMode(Plugin::kImTheKick), songAtTestTempo());
 
@@ -165,7 +165,7 @@ static void checkCountsEachKickOnce(Bench& bench) {
   double lastHit = -1;
   for (double beat = 0; beat < kToneBeats; beat += 0.01) {
     const double hit = bus.latest(0, beat, 0.5);
-    if (hit != pump::KickBus::kNone && hit != lastHit) {
+    if (hit != dotto::KickBus::kNone && hit != lastHit) {
       ++hits;
       lastHit = hit;
     }
@@ -175,14 +175,14 @@ static void checkCountsEachKickOnce(Bench& bench) {
 }
 
 static void checkIgnoresHats(Bench& bench) {
-  auto& bus = pump::KickBus::get();
+  auto& bus = dotto::KickBus::get();
   bus.clear();
   const Audio hats = hatLoop(kToneBeats, kBpm, kRate);
   run<Plugin>(hats, settingsForMode(Plugin::kImTheKick), songAtTestTempo());
 
   int hits = 0;
   for (double beat = 0; beat < kToneBeats; beat += 0.05) {
-    hits += bus.latest(0, beat, 0.05) != pump::KickBus::kNone;
+    hits += bus.latest(0, beat, 0.05) != dotto::KickBus::kNone;
   }
   bench.expect(hits == 0, "ignores hi-hats");
   bus.clear();
@@ -211,10 +211,10 @@ static void pluginDemos(Bench& bench) {
 
   Audio without = music;
   mix(without, drums);
-  bench.demo("Pump - 0 without", without, kRate);
+  bench.demo("Dotto - 0 without", without, kRate);
   for (int i : {0, 1, 2, 4}) {
     Audio out = run<Plugin>(music, preset<Plugin>(i), song);
     mix(out, drums);
-    bench.demo(fmt("Pump - %s", Plugin::kPresets[i].name), out, kRate);
+    bench.demo(fmt("Dotto - %s", Plugin::kPresets[i].name), out, kRate);
   }
 }

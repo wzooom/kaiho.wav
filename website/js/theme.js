@@ -1,5 +1,6 @@
 // The page's colours: the menu of palettes, and applying the chosen one. The background is pale
 // until something is heard through a plugin, then turns bright.
+import { updateCursors } from './cursors.js';
 import { byId } from './dom.js';
 import { PALETTES } from './palettes.js';
 import { isAnyNoteHeld } from './sound/held-notes.js';
@@ -29,7 +30,8 @@ export function isBright() {
 
 export function applyPalette() {
   const palette = currentPalette();
-  const background = isBright() ? palette.on : palette.off;
+  const bright = isBright();
+  const background = bright ? palette.on : palette.off;
   // On the body, because css/base.css fades them there.
   background.forEach((color, index) => document.body.style.setProperty(`--g${index}`, color));
 
@@ -40,6 +42,7 @@ export function applyPalette() {
   rootStyle.setProperty('--v1', palette.vivid[1]);
   rootStyle.setProperty('--tint', palette.off[1]);
 
+  updateCursors(palette.ink, bright ? palette.vivid[0] : '#fff');
   setStarColors(palette);
   drawLibraryWaveforms();
 }

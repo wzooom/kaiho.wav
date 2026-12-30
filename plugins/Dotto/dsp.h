@@ -3,7 +3,7 @@
 #include "KickBus.h"
 #include "KickDetector.h"
 
-class PumpDSP {
+class DottoDSP {
 public:
   enum {
     kMode,
@@ -26,9 +26,10 @@ public:
   static constexpr const char* kBuses[] = {"A", "B", "C", "D"};
 
   static constexpr gs::Param kParams[kNumParams] = {
-      gs::Param::choice("Mode", 0, kModes,
-                        "In time ducks on every beat. Follow kick listens to a Pump set to I'm the "
-                        "kick on your drum track."),
+      gs::Param::choice(
+          "Mode", 0, kModes,
+          "In time ducks on every beat. Follow kick listens to a Dotto set to I'm the "
+          "kick on your drum track."),
       gs::Param::choice("Rate", 2, kRates,
                         "How often it ducks. In Follow kick, how long one duck may last."),
       gs::Param::knob("Depth", 100, 0, 100, "%", "How far the sound drops. 100 is silence."),
@@ -80,8 +81,8 @@ public:
     mDuckGlide = gs::onePoleCoef(0.0007, sr);
     mPlayhead = -1;
 
-    mHit = pump::KickBus::kNone;
-    mNextHit = pump::KickBus::kNone;
+    mHit = dotto::KickBus::kNone;
+    mNextHit = dotto::KickBus::kNone;
     mDuckAtHit = 0;
 
     mDetector.reset(sr);
@@ -101,7 +102,7 @@ public:
 
     const double bpm = b.transport.bpm > 1 ? b.transport.bpm : 120.0;
     const double beatsPerSample = bpm / 60.0 / mSampleRate;
-    const int link = std::clamp(int(p[kChannel] + 0.5), 0, pump::KickBus::kChannels - 1);
+    const int link = std::clamp(int(p[kChannel] + 0.5), 0, dotto::KickBus::kChannels - 1);
     if (int(p[kMode] + 0.5) == kImTheKick) {
       markKicks(b, beatsPerSample, link);
     } else {
@@ -201,7 +202,7 @@ private:
 
   // Looks a little ahead, so that a duck starts on the exact sample of its kick.
   void findNextHit(int link, double untilBeat, double span) {
-    const double hit = pump::KickBus::get().latest(link, untilBeat, span);
+    const double hit = dotto::KickBus::get().latest(link, untilBeat, span);
     if (hit != mHit)
       mNextHit = hit;
   }
@@ -242,9 +243,9 @@ private:
         continue;
 
       const double beat = b.transport.beat + i * beatsPerSample - detectorDelayBeats;
-      enterSlot(pump::KickBus::slotOf(beat));
+      enterSlot(dotto::KickBus::slotOf(beat));
       if (hit) {
-        pump::KickBus::get().write(mLink, beat);
+        dotto::KickBus::get().write(mLink, beat);
         mSlotHasHit = true;
       }
     }
@@ -258,7 +259,7 @@ private:
       return;
     const bool playedToEnd = mSlot != kNoSlot && slot == mSlot + 1;
     if (playedToEnd && mSlotFromStart && !mSlotHasHit) {
-      pump::KickBus::get().erase(mLink, mSlot);
+      dotto::KickBus::get().erase(mLink, mSlot);
     }
     mSlotFromStart = playedToEnd;
     mSlot = slot;
@@ -280,11 +281,11 @@ private:
   double mDuckAtHit = 0;  // mDuck when that kick landed
 
   // I'm the kick.
-  pump::KickDetector mDetector;
+  dotto::KickDetector mDetector;
   double mExpectedBeat = -1;  // where the next block starts, unless the song jumps
   int mLink = 0;
   long long mSlot = kNoSlot;    // the KickBus slot being played
   bool mSlotHasHit = false;     // a hit was heard in it
   bool mSlotFromStart = false;  // it was played from its beginning
 };
-using PluginDSP = PumpDSP;
+using PluginDSP = DottoDSP;

@@ -1,73 +1,42 @@
 #!/bin/bash
-# Installs the built plugins for this user and runs Apple's auval on each.
-# Usage: tools/validate.sh <folder with .component files>. Only runs on a Mac.
+# Installs an installer the way a visitor would, then runs Apple's auval on every plugin.
+# Usage: tools/validate.sh <installer.pkg>
 set -uo pipefail
 cd "$(dirname "$0")/.."
-built=$1
 installed="$HOME/Library/Audio/Plug-Ins/Components"
 maker=$(python3 -c 'import json; print(json.load(open("brand.json"))["code"])')
 failed=0
 
-has_architecture() {
-  lipo -archs "$1" | grep -q "$2"
+fail() {
+  echo "FAIL $1"
+  failed=1
 }
 
-install_component() {
-  local component=$1
-  local name
-  name=$(basename "$component" .component)
-  local binary="$component/Contents/MacOS/$name"
-  if ! has_architecture "$binary" x86_64 || ! has_architecture "$binary" arm64; then
-    echo "FAIL $name is not universal"
-    failed=1
-  fi
-  codesign --force --sign - "$component" && ditto "$component" "$installed/$name.component"
-}
+# Browsers mark downloads as quarantined. If installed plugins kept the mark, macOS would ask about each one.
+xattr -w com.apple.quarantine "0081;00000000;Safari;" "$1" || fail "could not mark the installer as downloaded"
+pkgutil --expand "$1" "$(mktemp -d)/contents" || fail "macOS cannot read the installer"
+installer -pkg "$1" -target CurrentUserHomeDirectory || fail "the installer did not run"
+xattr -lr "$installed" | grep quarantine && fail "installed plugins are still quarantined"
 
-# Prints the type and id that auval knows a plugin by.
-auval_identity() {
-  python3 - "$1" <<'PYTHON'
-import json
-import sys
-
-plugin = json.load(open(sys.argv[1]))
-types = {"effect": "aufx", "instrument": "aumu"}
-print(types[plugin["type"]], plugin["id"])
-PYTHON
-}
-
-validate() {
-  local info=$1
-  local name
-  name=$(basename "$(dirname "$info")")
-  local log="/tmp/auval-$name.log"
-  local type id
-  read -r type id <<<"$(auval_identity "$info")"
-  if auval -strict -v "$type" "$id" "$maker" >"$log" 2>&1; then
-    echo "ok   $name"
-  else
-    echo "FAIL $name"
-    tail -60 "$log"
-    failed=1
-  fi
-}
-
-mkdir -p "$installed"
-for component in "$built"/*.component; do
-  install_component "$component"
-done
-
-# macOS keeps a list of installed plugins. Restarting its registrar makes it notice the new ones.
 killall -9 AudioComponentRegistrar 2>/dev/null
 sleep 3
 
-count=0
 for info in plugins/*/plugin.json; do
-  validate "$info"
-  count=$((count + 1))
+  name=$(basename "$(dirname "$info")")
+  read -r type id <<< "$(python3 -c '
+import json, sys
+plugin = json.load(open(sys.argv[1]))
+print({"effect": "aufx", "instrument": "aumu"}[plugin["type"]], plugin["id"])' "$info")"
+
+  binary="$installed/$name.component/Contents/MacOS/$name"
+  lipo "$binary" -verify_arch x86_64 arm64 || fail "$name does not support both kinds of Mac"
+
+  log="/tmp/auval-$name.log"
+  if auval -strict -v "$type" "$id" "$maker" > "$log" 2>&1; then
+    echo "ok   $name"
+  else
+    fail "$name"
+    tail -60 "$log"
+  fi
 done
-if [ "$count" -eq 0 ]; then
-  echo "FAIL nothing to test"
-  exit 1
-fi
 exit $failed

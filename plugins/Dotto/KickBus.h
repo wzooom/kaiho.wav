@@ -1,8 +1,8 @@
-// How one Pump tells another where the kicks are.
+// How one Dotto tells another where the kicks are.
 //
-// GarageBand gives plugins no sidechain input. But every Pump in a song lives in the
-// same process, so a Pump on the kick track can write each hit, by song position, on a
-// shared timeline and the Pumps on other tracks can read it. GarageBand may render a
+// GarageBand gives plugins no sidechain input. But every Dotto in a song lives in the
+// same process, so a Dotto on the kick track can write each hit, by song position, on a
+// shared timeline and the Dottos on other tracks can read it. GarageBand may render a
 // track before the kick track. Because the timeline is kept by song position, such a
 // track still ducks exactly right from the second time a section plays.
 //
@@ -11,7 +11,7 @@
 #include <atomic>
 #include <cmath>
 
-namespace pump {
+namespace dotto {
 
 class KickBus {
 public:
@@ -72,4 +72,4 @@ private:
 };
 static_assert(std::atomic<double>::is_always_lock_free, "KickBus must be lock-free");
 
-}  // namespace pump
+}  // namespace dotto

@@ -2,7 +2,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["website/**", ".github/workflows/website.yml"]
+    paths: ["website/**", ".github/workflows/website.yml", ".github/check-reviewed.sh"]
   workflow_dispatch:
 concurrency: { group: website, cancel-in-progress: true }
 permissions: { contents: write }   # to move the live branch, which Cloudflare Pages watches
@@ -18,11 +18,17 @@ jobs:
         working-directory: website
       - run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
         working-directory: website
+      - name: Check the installer builder
+        run: node website/test-pkg.cjs
       - name: Check it in a browser
         working-directory: website
         run: |
           python3 -m http.server 8080 -d public &
           sleep 1
           node test.cjs http://localhost:8080/
+      - name: Check that every website change was reviewed
+        if: github.ref == 'refs/heads/main'
+        run: .github/check-reviewed.sh refs/remotes/origin/live HEAD
       - name: Mark as live
+        if: github.ref == 'refs/heads/main'
         run: git push origin HEAD:refs/heads/live

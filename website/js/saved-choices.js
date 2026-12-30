@@ -4,7 +4,7 @@
 // window.claude.hot also carries everything chosen over to the next version of the page.
 import { clamp } from './math.js';
 import { PALETTES } from './palettes.js';
-import { pickedPlugins, restorePickedPlugins } from './picker.js';
+import { pickedNames, restorePicks } from './picker.js';
 import { state } from './state.js';
 
 const PALETTE_KEY = 'hue';
@@ -15,7 +15,7 @@ const describeChoices = () => ({
   on: state.effectOn,
   d: state.demoIndexes,
   c: state.paletteIndex,
-  k: pickedPlugins(),
+  k: pickedNames(),
 });
 
 export function saveChoices() {
@@ -51,7 +51,7 @@ export function whenChoicesAreReady(callback) {
 
 export function restoreChoices(saved) {
   state.paletteIndex = loadPalette();
-  restorePickedPlugins(saved?.k);
+  restorePicks(saved?.k);
   // Choices saved before a plugin was added or removed no longer line up with the list.
   if (!Array.isArray(saved?.d) || saved.d.length !== DEMOS.length) return;
   state.pluginIndex = toIndex(saved.p, DEMOS);

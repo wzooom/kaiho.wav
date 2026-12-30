@@ -1,213 +1,200 @@
-// Joins the chosen plugins' .pkg files into one Mac installer, in the visitor's browser. Nothing is
-// uploaded. Each plugin's own files are copied as they are, and only the list of what to install is
-// new.
-//
-// A flat .pkg is a xar archive: a header, a compressed table of contents in XML, then the heap,
-// which holds the checksum of the table of contents followed by the files.
-//
-// This is a plain script, not a module, so that it also runs in Node 22:
-//   node pkg.js out.pkg Dotto-0.1.0.pkg HalfSpeed-0.1.0.pkg
+/* Joins the chosen plugins' .pkg files into one Mac installer, in the visitor's browser. Nothing is uploaded.
 
-const XAR_MAGIC = 0x78617221; // "xar!"
-const XAR_VERSION = 1;
-const XAR_HEADER_BYTES = 28;
-const XAR_CHECKSUM_IS_SHA1 = 1;
-const SHA1_BYTES = 20;
+   A .pkg is a xar archive: a header, a compressed table of contents, the table's checksum, then the files.
+   Each plugin's own files are copied unchanged. Only the list of what to install is new.
 
-/** Takes [{ name, buf }]: each plugin's name and .pkg bytes. Resolves to the installer as a Blob. */
-async function joinPkgs(parts, title = 'kaiho.wav') {
-  const plugins = [];
-  for (const part of parts) plugins.push(await readPlugin(part));
+   In Node: node pkg.js out.pkg Dotto-0.1.0.pkg HalfSpeed-0.1.0.pkg */
 
-  const heap = createHeap();
-  const distribution = new TextEncoder().encode(distributionXml(plugins, title));
-  const contents = await contentsXml(distribution, plugins, heap);
-  const contentsBytes = new TextEncoder().encode(contents);
-  const compressedContents = await transform(contentsBytes, new CompressionStream('deflate'));
-  const pieces = [
-    xarHeader(compressedContents.length, contentsBytes.length),
-    compressedContents,
-    await crypto.subtle.digest('SHA-1', compressedContents),
-    ...heap.pieces,
-  ];
-  return new Blob(pieces, { type: 'application/octet-stream' });
-}
+const joinPkgs = (() => {
+  const XAR_MAGIC = 0x78617221; // "xar!"
+  const HEADER_SIZE = 28;
+  const SHA1_SIZE = 20;
+  const DIGESTS = { sha1: 'SHA-1', sha256: 'SHA-256', sha512: 'SHA-512' };
+  const DAMAGED = 'This installer part is damaged.';
 
-/** Reads one plugin's .pkg: its files, and the details the new installer has to list. */
-async function readPlugin({ name, buf }) {
-  const files = await readXar(buf);
-  const packageInfo = files.find((file) => file.name === 'PackageInfo');
-  if (!packageInfo) throw Error('This installer part is missing its details.');
-  const infoBytes = packageInfo.isCompressed
-    ? await transform(packageInfo.bytes, new DecompressionStream('deflate'))
-    : packageInfo.bytes;
-  const info = new TextDecoder().decode(infoBytes);
-  const root = findInXml(info, /(<pkg-info\b[^>]*>)/);
-  return {
-    name,
-    files,
-    id: findInXml(root, /\bidentifier="([^"]+)"/),
-    version: findInXml(root, /\bversion="([^"]+)"/),
-    installKBytes: findInXml(info, /installKBytes="(\d+)"/),
-  };
-}
+  const encode = (text) => new TextEncoder().encode(text);
+  const decode = (bytes) => new TextDecoder().decode(bytes);
+  const escapeXml = (text) => String(text).replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
 
-async function readXar(buffer) {
-  const bytes = new Uint8Array(buffer);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.length < XAR_HEADER_BYTES || view.getUint32(0) !== XAR_MAGIC) {
-    throw Error('This installer part is not a .pkg file.');
+  async function runThrough(stream, bytes) {
+    const output = new Blob([bytes]).stream().pipeThrough(stream);
+    return new Uint8Array(await new Response(output).arrayBuffer());
   }
-  const headerSize = view.getUint16(4);
-  const heapStart = headerSize + Number(view.getBigUint64(8));
-  const compressedContents = bytes.subarray(headerSize, heapStart);
-  const contents = await transform(compressedContents, new DecompressionStream('deflate'));
-  const xml = new TextDecoder().decode(contents);
-  const entries = xml.match(/<file\b[\s\S]*?<\/file>/g) ?? [];
-  return Promise.all(entries.map((entry) => readXarFile(entry, bytes.subarray(heapStart))));
-}
 
-async function readXarFile(entry, heap) {
-  if (/<type>directory/.test(entry)) throw Error('This installer part has a folder in it.');
-  const data = findInXml(entry, /<data>([\s\S]*?)<\/data>/);
-  const offset = Number(findInXml(data, /<offset>(\d+)/));
-  const length = Number(findInXml(data, /<length>(\d+)/));
-  const bytes = heap.subarray(offset, offset + length);
-  const checksum = findInXml(data, /<archived-checksum[^>]*>([^<]+)/);
-  const isSha1 = checksum.length === SHA1_BYTES * 2;
-  if (isSha1 && (await sha1Hex(bytes)) !== checksum) {
-    throw Error('This installer part did not download properly.');
+  const deflate = (bytes) => runThrough(new CompressionStream('deflate'), bytes);
+
+  async function inflate(bytes) {
+    try {
+      return await runThrough(new DecompressionStream('deflate'), bytes);
+    } catch {
+      throw Error(DAMAGED);
+    }
   }
-  return {
-    name: findInXml(entry, /<name[^>]*>([^<]+)/),
-    data,
-    bytes,
-    isCompressed: /x-gzip/.test(data),
-  };
-}
 
-function findInXml(xml, pattern) {
-  const match = pattern.exec(xml);
-  if (!match) throw Error('This installer part is damaged.');
-  return match[1];
-}
+  async function hexDigest(style, bytes) {
+    const algorithm = DIGESTS[style.toLowerCase()];
+    if (!algorithm) throw Error(`This installer part uses an unknown checksum, ${style}.`);
+    const digest = new Uint8Array(await crypto.subtle.digest(algorithm, bytes));
+    return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
 
-/** Collects the files of the new archive and tells where each one lands. */
-function createHeap() {
-  const pieces = [];
-  let end = SHA1_BYTES;
-  return {
-    pieces,
-    add(bytes) {
-      const offset = end;
-      pieces.push(bytes);
-      end += bytes.length;
-      return offset;
-    },
-  };
-}
+  /* Returns what the pattern's groups matched. */
+  function find(text, pattern) {
+    const match = pattern.exec(text);
+    if (!match) throw Error(DAMAGED);
+    return match.slice(1);
+  }
 
-/** The list the macOS installer shows, with a choice for each plugin. */
-function distributionXml(plugins, title) {
-  const outline = plugins.map(({ id }) => `<line choice="${escapeXml(id)}"/>`);
-  return `<?xml version="1.0" encoding="utf-8"?>
+  /* Like subarray, but refuses to run past the end, which is what a cut-off download does. */
+  function slice(bytes, start, length) {
+    if (start + length > bytes.length)
+      throw Error('This installer part did not download properly.');
+    return bytes.subarray(start, start + length);
+  }
+
+  async function readTableOfContents(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (bytes.length < HEADER_SIZE || view.getUint32(0) !== XAR_MAGIC)
+      throw Error('This installer part is not a .pkg file.');
+    const headerSize = view.getUint16(4);
+    const compressed = slice(bytes, headerSize, Number(view.getBigUint64(8)));
+    const xml = decode(await inflate(compressed));
+    const heapStart = headerSize + compressed.length;
+
+    const [style, checksum] = find(xml, /<checksum style="(\w+)">([\s\S]*?)<\/checksum>/);
+    const [offset] = find(checksum, /<offset>(\d+)/);
+    const [size] = find(checksum, /<size>(\d+)/);
+    const expected = slice(bytes, heapStart + Number(offset), Number(size));
+    const expectedHex = [...expected].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    if ((await hexDigest(style, compressed)) !== expectedHex) throw Error(DAMAGED);
+    return { xml, heapStart };
+  }
+
+  async function readFile(bytes, heapStart, entry) {
+    if (/<type>directory/.test(entry)) throw Error('This installer part has a folder in it.');
+    const [name] = find(entry, /<name>([\w.-]+)<\/name>/);
+    const [data] = find(entry, /<data>([\s\S]*?)<\/data>/);
+    const [offset] = find(data, /<offset>(\d+)/);
+    const [length] = find(data, /<length>(\d+)/);
+    const [style, checksum] = find(data, /<archived-checksum style="(\w+)">(\w+)/);
+    const content = slice(bytes, heapStart + Number(offset), Number(length));
+    if ((await hexDigest(style, content)) !== checksum)
+      throw Error('This installer part did not download properly.');
+    return { name, data, content, compressed: data.includes('x-gzip') };
+  }
+
+  async function readPackage({ name, buf }) {
+    const bytes = new Uint8Array(buf);
+    const { xml, heapStart } = await readTableOfContents(bytes);
+    const entries = xml.match(/<file\b[\s\S]*?<\/file>/g) || [];
+    const files = await Promise.all(entries.map((entry) => readFile(bytes, heapStart, entry)));
+    for (const needed of ['PackageInfo', 'Bom', 'Payload']) {
+      if (!files.some((file) => file.name === needed))
+        throw Error(`This installer part has no ${needed}.`);
+    }
+
+    const infoFile = files.find((file) => file.name === 'PackageInfo');
+    const info = decode(infoFile.compressed ? await inflate(infoFile.content) : infoFile.content);
+    const [root] = find(info, /(<pkg-info\b[^>]*>)/);
+    const [id] = find(root, /\bidentifier="([\w.-]+)"/);
+    const [version] = find(root, /\bversion="([\w.-]+)"/);
+    const [installKBytes] = find(info, /installKBytes="(\d+)"/);
+    return { name, files, id, version, installKBytes };
+  }
+
+  /* What the Mac's Installer reads first: the title, where things go, and the packages inside. */
+  function distributionXml(title, packages) {
+    const lines = packages.map(({ id }) => `<line choice="${id}"/>`);
+    const choices = packages.map(
+      ({ id, name, version, installKBytes }, i) => `
+ <choice id="${id}" title="${escapeXml(name)}"><pkg-ref id="${id}"/></choice>
+ <pkg-ref id="${id}" version="${version}" installKBytes="${installKBytes}" onConclusion="none">#p${i + 1}.pkg</pkg-ref>`,
+    );
+    return `<?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
  <title>${escapeXml(title)}</title>
  <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
  <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
- <choices-outline>${outline.join('')}</choices-outline>
-${plugins.map(choiceXml).join('\n')}
+ <choices-outline>${lines.join('')}</choices-outline>${choices.join('')}
 </installer-gui-script>`;
-}
+  }
 
-function choiceXml(plugin, index) {
-  const id = escapeXml(plugin.id);
-  const version = escapeXml(plugin.version);
-  return ` <choice id="${id}" title="${escapeXml(plugin.name)}"><pkg-ref id="${id}"/></choice>
- <pkg-ref id="${id}" version="${version}" installKBytes="${plugin.installKBytes}" onConclusion="none">#${folderName(index)}</pkg-ref>`;
-}
+  async function buildArchive(distribution, packages) {
+    const heap = [];
+    let heapSize = SHA1_SIZE; // the table's own checksum comes first
+    let lastId = 0;
 
-const folderName = (index) => `p${index + 1}.pkg`;
+    function store(content) {
+      const offset = heapSize;
+      heap.push(content);
+      heapSize += content.length;
+      return offset;
+    }
 
-/** The table of contents: the distribution file, then a folder for each plugin. Fills the heap. */
-async function contentsXml(distribution, plugins, heap) {
-  let lastId = 0;
-  const nextId = () => {
-    lastId += 1;
-    return lastId;
-  };
-  const checksum = await sha1Hex(distribution);
-  const size = distribution.length;
-  const distributionData = [
-    `<archived-checksum style="sha1">${checksum}</archived-checksum>`,
-    `<extracted-checksum style="sha1">${checksum}</extracted-checksum>`,
-    '<encoding style="application/octet-stream"/>',
-    `<size>${size}</size><offset>${heap.add(distribution)}</offset><length>${size}</length>`,
-  ].join('');
-  const distributionEntry = fileXml(nextId(), 'Distribution', distributionData);
+    function fileEntry(name, data) {
+      return `<file id="${++lastId}"><name>${name}</name><type>file</type><mode>0644</mode><data>${data}</data></file>`;
+    }
 
-  const folders = plugins.map((plugin, index) => {
-    const folderId = nextId();
-    const files = plugin.files.map((file) => {
-      const data = file.data.replace(/<offset>\d+/, `<offset>${heap.add(file.bytes)}`);
-      return fileXml(nextId(), file.name, data);
+    function folderEntry(name, files) {
+      const id = ++lastId;
+      const entries = files.map((file) =>
+        fileEntry(file.name, file.data.replace(/<offset>\d+/, `<offset>${store(file.content)}`)),
+      );
+      return `<file id="${id}"><name>${name}</name><type>directory</type><mode>0755</mode>${entries.join('')}</file>`;
+    }
+
+    const size = distribution.length;
+    const checksum = await hexDigest('sha1', distribution);
+    const distributionEntry = fileEntry(
+      'Distribution',
+      `<archived-checksum style="sha1">${checksum}</archived-checksum>` +
+        `<extracted-checksum style="sha1">${checksum}</extracted-checksum><encoding style="application/octet-stream"/>` +
+        `<size>${size}</size><offset>${store(distribution)}</offset><length>${size}</length>`,
+    );
+    const folders = packages.map((plugin, i) => folderEntry(`p${i + 1}.pkg`, plugin.files));
+
+    const table = encode(
+      '<?xml version="1.0" encoding="UTF-8"?>\n<xar><toc>' +
+        `<creation-time>${new Date().toISOString().slice(0, 19)}</creation-time>` +
+        `<checksum style="sha1"><offset>0</offset><size>${SHA1_SIZE}</size></checksum>` +
+        `${distributionEntry}${folders.join('')}</toc></xar>`,
+    );
+    const compressedTable = await deflate(table);
+
+    const header = new DataView(new ArrayBuffer(HEADER_SIZE));
+    header.setUint32(0, XAR_MAGIC);
+    header.setUint16(4, HEADER_SIZE);
+    header.setUint16(6, 1); // format version
+    header.setBigUint64(8, BigInt(compressedTable.length));
+    header.setBigUint64(16, BigInt(table.length));
+    header.setUint32(24, 1); // SHA-1
+
+    const tableChecksum = await crypto.subtle.digest('SHA-1', compressedTable);
+    return new Blob([header, compressedTable, tableChecksum, ...heap], {
+      type: 'application/octet-stream',
     });
-    const name = folderName(index);
-    return `<file id="${folderId}"><name>${name}</name><type>directory</type><mode>0755</mode>${files.join('')}</file>`;
-  });
+  }
 
-  const creationTime = new Date().toISOString().slice(0, 19);
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>\n<xar><toc>',
-    `<creation-time>${creationTime}</creation-time>`,
-    `<checksum style="sha1"><offset>0</offset><size>${SHA1_BYTES}</size></checksum>`,
-    distributionEntry,
-    ...folders,
-    '</toc></xar>',
-  ].join('');
-}
-
-const fileXml = (id, name, data) =>
-  `<file id="${id}"><name>${name}</name><type>file</type><mode>0644</mode><data>${data}</data></file>`;
-
-function xarHeader(compressedLength, uncompressedLength) {
-  const header = new DataView(new ArrayBuffer(XAR_HEADER_BYTES));
-  header.setUint32(0, XAR_MAGIC);
-  header.setUint16(4, XAR_HEADER_BYTES);
-  header.setUint16(6, XAR_VERSION);
-  header.setBigUint64(8, BigInt(compressedLength));
-  header.setBigUint64(16, BigInt(uncompressedLength));
-  header.setUint32(24, XAR_CHECKSUM_IS_SHA1);
-  return header;
-}
-
-/** Runs bytes through a compression or decompression stream. */
-async function transform(bytes, stream) {
-  const output = new Blob([bytes]).stream().pipeThrough(stream);
-  return new Uint8Array(await new Response(output).arrayBuffer());
-}
-
-async function sha1Hex(bytes) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', bytes));
-  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-function escapeXml(text) {
-  return String(text).replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
-}
-
-async function joinFiles([outputPath, ...inputPaths]) {
-  const fs = require('fs');
-  const path = require('path');
-  const parts = inputPaths.map((inputPath) => ({
-    name: path.basename(inputPath).replace(/-[\d.]+\.pkg$/, ''),
-    buf: fs.readFileSync(inputPath),
-  }));
-  const installer = await joinPkgs(parts);
-  fs.writeFileSync(outputPath, Buffer.from(await installer.arrayBuffer()));
-}
+  /* parts: [{ name: 'Dotto', buf: the .pkg file's bytes }]. Returns the installer as a Blob. */
+  return async function joinPkgs(parts, title = 'kaiho.wav') {
+    const packages = await Promise.all(parts.map(readPackage));
+    return buildArchive(encode(distributionXml(title, packages)), packages);
+  };
+})();
 
 if (typeof module !== 'undefined') {
   module.exports = joinPkgs;
-  if (require.main === module) joinFiles(process.argv.slice(2));
+  if (require.main === module) runFromCommandLine();
+}
+
+async function runFromCommandLine() {
+  const fs = require('fs');
+  const path = require('path');
+  const [output, ...inputs] = process.argv.slice(2);
+  const parts = inputs.map((file) => ({
+    name: path.basename(file).replace(/-[\d.]+\.pkg$/, ''),
+    buf: fs.readFileSync(file),
+  }));
+  const installer = await joinPkgs(parts);
+  fs.writeFileSync(output, Buffer.from(await installer.arrayBuffer()));
 }

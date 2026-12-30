@@ -21,7 +21,7 @@ pass. If a check seems wrong for your plugin, stop and report why.
 | `demos.json` | Six to eight demos to listen to. The format is at the top of `tools/demos.py` |
 | `CHANGELOG.md` | What changed in each version, for musicians |
 
-Copy the shape of `plugins/Pump/`. The window is generated from the tables, with `picture()` as
+Copy the shape of `plugins/Dotto/`. The window is generated from the tables, with `picture()` as
 the curve on its display, so there is no interface code to write.
 
     make check-<Name>     build and run every check

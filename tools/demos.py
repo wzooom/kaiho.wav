@@ -4,7 +4,9 @@
 Usage: tools/demos.py <Name> [output folder]. Reads plugins/<Name>/demos.json. Needs numpy and
 ffmpeg. A demo is {"clip": id, "preset": preset name, "layer": "kick" (optional)} for effects, or
 {"riff": chords|onefinger|bass|arp|lead|scale, "preset": preset name, "bpm": number} for
-instruments. A layer is a kick added after the plugin, in both versions, as you would hear it in
+instruments. An instrument can bring its own tune: "riff" is then a new short name, with
+"title": "what you hear" and "notes": [[beat, length in beats, note number, velocity 0 to 1], ...]
+over 16 beats. A layer is a kick added after the plugin, in both versions, as you would hear it in
 a song.
 """
 
@@ -68,8 +70,13 @@ class Renderer:
         subprocess.run([self.exe, index, str(bpm), out, *source], check=True)
         return np.fromfile(out, "<f4").reshape(-1, 2).astype(float)
 
-    def play_riff(self, preset, bpm, riff):
-        return self.play(preset, bpm, "riff:" + riff, str(RIFF_BEATS))
+    def play_riff(self, demo, bpm):
+        if "notes" in demo:
+            notes = [",".join(map(str, note)) for note in demo["notes"]]
+            tune = "notes:" + ";".join(notes)
+        else:
+            tune = "riff:" + demo["riff"]
+        return self.play(demo["preset"], bpm, tune, str(RIFF_BEATS))
 
     def play_clip(self, preset, bpm, x):
         source = self.work / "in.f32"
@@ -96,7 +103,7 @@ def riff_info(demo):
     riff = demo["riff"]
     return {
         "id": riff,
-        "title": RIFF_TITLES.get(riff, riff.capitalize()),
+        "title": RIFF_TITLES.get(riff, demo.get("title", riff.capitalize())),
         "bpm": demo.get("bpm", 120),
         "beats": RIFF_BEATS,
         "credit": "",
@@ -115,7 +122,7 @@ def render(renderer, demo, clips):
     if renderer.info["instrument"]:
         clip = riff_info(demo)
         off = None
-        on = renderer.play_riff(demo["preset"], clip["bpm"], demo["riff"])
+        on = renderer.play_riff(demo, clip["bpm"])
     else:
         clip = clips[demo["clip"]]
         off = load(ROOT / "clips" / f"{clip['id']}.flac") * CLIP_LEVEL

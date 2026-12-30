@@ -1,0 +1,45 @@
+/* Where each pixel cursor from js/cursors.js goes. Touch screens never show them. */
+body,
+label,
+.hero .dock {
+  cursor: var(--cursor-arrow, default);
+}
+
+a,
+button,
+summary,
+select,
+.hues label,
+.hues input,
+#more input[type='checkbox'] {
+  cursor: var(--cursor-star, pointer);
+}
+
+/* The star would cover the mark that shows what is chosen. */
+.get .all,
+.get input,
+#picks label,
+#demos label,
+#demos input {
+  cursor: var(--cursor-arrow, pointer);
+}
+
+.hero {
+  cursor: var(--cursor-spin, grab);
+}
+
+.hero:active {
+  cursor: var(--cursor-star, grabbing);
+}
+
+input[type='range'],
+.wave input {
+  cursor: var(--cursor-slide, ew-resize);
+}
+
+button:disabled,
+button[aria-disabled='true'],
+#fx:disabled,
+.take button[aria-disabled='true'] {
+  cursor: var(--cursor-arrow, default);
+}

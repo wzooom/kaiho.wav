@@ -84,11 +84,12 @@
   font-weight: 700;
   font-size: 18px;
 }
-.take button:hover:enabled {
+.take button:hover {
   background: #fff;
   color: var(--ink);
 }
-.take button:disabled {
+/* aria-disabled, so keyboard users keep their place while an installer is put together. */
+.take button[aria-disabled='true'] {
   background: none;
   color: var(--ink);
   border-style: dashed;
