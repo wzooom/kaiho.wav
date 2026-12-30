@@ -2,7 +2,8 @@
 """Builds clips/, the reusable set every demo plays through a plugin.
 
 Only needed to change the set; the results are committed. Needs numpy, ffmpeg, a checkout of
-github.com/sgossner/VSCO-2-CE (--vsco) and the songs as mp3 files (--songs).
+github.com/sgossner/VSCO-2-CE (--vsco), the songs as mp3 files (--songs) and the LJ Speech
+recordings as wav files (--voice).
 """
 
 import argparse
@@ -281,6 +282,36 @@ def synthetic_clips():
     yield make_clip(x, "beat", "Dance beat", "drums", 140, 16, **OWN_WORK)
 
 
+def voice(folder, sentences, beats, bpm, gap=0.45):
+    """Joins spoken sentences, each named by its LJ Speech id, with a pause between them."""
+    x = np.zeros((int(beats * 60 / bpm * SR), 2))
+    at = int(0.15 * SR)
+    fade = int(0.01 * SR)
+    for name in sentences:
+        sentence = load(folder / f"{name}.wav")
+        sentence[:fade] *= np.linspace(0, 1, fade)[:, None]
+        sentence[-fade:] *= np.linspace(1, 0, fade)[:, None]
+        x[at : at + len(sentence)] += sentence
+        at += len(sentence) + int(gap * SR)
+    return x
+
+
+def voice_clips(folder):
+    x = voice(folder, ["LJ001-0107", "LJ001-0090"], 16, 120)
+    yield make_clip(
+        x,
+        "voice-spoken",
+        "A spoken sentence",
+        "voice",
+        120,
+        16,
+        credit="Read by Linda Johnson for LibriVox, from the LJ Speech Dataset by Keith Ito, "
+        "shortened",
+        licence="Public domain",
+        url="https://keithito.com/LJ-Speech-Dataset/",
+    )
+
+
 def song_clips(folder):
     for info in json.loads((folder / "songs.json").read_text()):
         x, bpm, start, confidence = song(folder / info["file"], 16)
@@ -304,9 +335,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--vsco", required=True, type=pathlib.Path)
     parser.add_argument("--songs", required=True, type=pathlib.Path)
+    parser.add_argument("--voice", required=True, type=pathlib.Path)
     args = parser.parse_args()
     OUT.mkdir(exist_ok=True)
-    clips = [*piano_clips(args.vsco), *synthetic_clips(), *song_clips(args.songs)]
+    clips = [
+        *piano_clips(args.vsco),
+        *synthetic_clips(),
+        *voice_clips(args.voice),
+        *song_clips(args.songs),
+    ]
     (OUT / "clips.json").write_text(json.dumps(clips, indent=2) + "\n")
 
 

@@ -1,0 +1,9 @@
+[
+  {"clip": "voice-spoken", "preset": "Robot Choir"},
+  {"clip": "voice-spoken", "preset": "Lonely Android"},
+  {"clip": "voice-spoken", "preset": "Glass Angel"},
+  {"clip": "voice-spoken", "preset": "Dial-Up Demon"},
+  {"clip": "voice-spoken", "preset": "Whisper Machine"},
+  {"clip": "cherubs", "preset": "Robot Choir"},
+  {"clip": "cherubs", "preset": "Glass Angel"}
+]

@@ -1,0 +1,10 @@
+[
+  {"riff": "held", "title": "One key, held for four bars", "preset": "Sugar Crash", "bpm": 160, "notes": [[0, 15.9, 60, 0.9]]},
+  {"riff": "switching", "title": "Switching between four beats", "preset": "Sugar Crash", "bpm": 150, "notes": [[0, 4.05, 60, 0.9], [4, 4.05, 62, 0.9], [8, 4.05, 67, 0.9], [12, 3.9, 64, 0.9]]},
+  {"riff": "fill", "title": "A fill, then the beat comes back with a crash", "preset": "Four on the Floor", "bpm": 126, "notes": [[0, 15.9, 60, 0.9], [6, 1.95, 72, 0.9], [14, 1.4, 73, 0.9]]},
+  {"riff": "hats", "title": "One key, then the hat roll key", "preset": "Trap Bounce", "bpm": 140, "notes": [[0, 15.9, 60, 0.9], [7, 0.95, 75, 0.9], [14, 1.9, 75, 0.9]]},
+  {"riff": "breaks", "title": "Two breakbeats, two bars each", "preset": "Jungle Rush", "bpm": 172, "notes": [[0, 8.05, 62, 0.9], [8, 7.9, 60, 0.9]]},
+  {"riff": "build", "title": "Kick only, a snare roll, a breath, then the drop", "preset": "Chip Party", "bpm": 150, "notes": [[0, 15.9, 60, 0.9], [0, 3.9, 76, 0.9], [4, 6.95, 74, 0.9], [11, 0.95, 83, 0.9]]},
+  {"riff": "held", "title": "One key, held for four bars", "preset": "Bedroom Beat", "bpm": 90, "notes": [[0, 15.9, 60, 0.9]]},
+  {"riff": "breakdown", "title": "No kick, then half-time, then everything", "preset": "Blown Speaker", "bpm": 150, "notes": [[0, 15.9, 60, 0.9], [0, 3.95, 77, 0.9], [4, 3.95, 81, 0.9]]}
+]

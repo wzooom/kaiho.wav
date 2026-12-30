@@ -14,7 +14,14 @@ from make_clips import load
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "out/listen"
-DEFAULT_PLUGINS = ["Dotto", "EasyChords", "HalfSpeed"]
+DEFAULT_PLUGINS = [
+    "Dotto",
+    "EasyChords",
+    "HalfSpeed",
+    "BeatKeys",
+    "RobotChoir",
+    "VowelChops",
+]
 WAVEFORM_BARS = 150
 
 

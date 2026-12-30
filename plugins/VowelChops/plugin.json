@@ -1,0 +1,9 @@
+{
+  "name": "Vowel Chops",
+  "id": "VwCh",
+  "type": "instrument",
+  "version": "0.1.0",
+  "accent": "FFB23E",
+  "tagline": "Vocal chops you play on the keys, no vocal needed",
+  "description": "Press keys and a made-up voice sings short ah, eh and oh chops. Every new note moves on to the next vowel, so even a simple tune sounds like singing. Turn Formant up for chipmunk and down for deep. The voice is built from scratch, with no recordings of anyone."
+}

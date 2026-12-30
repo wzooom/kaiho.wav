@@ -1,0 +1,9 @@
+{
+  "name": "Beat Keys",
+  "id": "BtKy",
+  "type": "instrument",
+  "version": "0.1.0",
+  "accent": "8CFF5A",
+  "tagline": "Hold one key, get a whole drum beat",
+  "description": "Hold one key and a full drum beat plays in time. Other keys switch beats, add fills and rolls, or drop parts out, so you can perform a whole drum track with one finger. Every drum is made from scratch, so there is nothing else to load."
+}

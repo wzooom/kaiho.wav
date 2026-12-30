@@ -40,6 +40,16 @@
     "url": ""
   },
   {
+    "id": "voice-spoken",
+    "title": "A spoken sentence",
+    "kind": "voice",
+    "bpm": 120,
+    "beats": 16,
+    "credit": "Read by Linda Johnson for LibriVox, from the LJ Speech Dataset by Keith Ito, shortened",
+    "licence": "Public domain",
+    "url": "https://keithito.com/LJ-Speech-Dataset/"
+  },
+  {
     "id": "night-owl",
     "title": "Night Owl",
     "kind": "song",
