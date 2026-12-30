@@ -106,7 +106,7 @@ public:
   // How much of the five minutes is used, while it is recording.
   double playhead() const { return mTape.fill(); }
 
-  // ---- For the window. Main thread only, like everything in the listener ----
+  // ---- For the window. Never two at once, like everything in the listener ----
 
   static catcher::Settings settingsFrom(const double* params, double beatsPerBar = 4) {
     static constexpr double kGridBeats[4] = {0, 1, 0.5, 0.25};

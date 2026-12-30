@@ -1,6 +1,6 @@
-// The window side of Note Catcher. Everything here is for the main thread only: work(), caught(),
-// version(), message(), midiFile(), save() and load() take no locks, so none of them may be called
-// while another is running. The sound side may play at the same time.
+// The window side of Note Catcher. work(), caught(), version(), message(), midiFile(), save() and
+// load() take no locks, so the plugin must never run two of them at once, and none on the audio
+// thread. The sound side may play at the same time.
 //
 // Call work() many times a second, whether or not the window is open. Each call does a small part
 // of the listening, so nothing else on that thread is held up.
@@ -71,10 +71,20 @@ public:
 
   // Plain sentences about where things stand.
   std::string message() const {
-    if (mTape.isHeld() && mIsCatching)
-      return "Kept from last time. Turn Catch off and on to start again. " + aboutNotes();
-    return aboutNotes();
+    if (mCaught.isEmpty)
+      return "Turn on Catch, then play the section once.";
+    if (mCaught.soundsUnclear)
+      return "This sounds like chords or drums, so the notes may be wrong.";
+    if (mCaught.notes.empty())
+      return "No clear notes yet. Try a higher Sensitivity or a lower Shortest note.";
+    if (mCaught.isFull)
+      return "Stopped after five minutes. " + whereToDrop();
+    return whereToDrop();
   }
+
+  // Catch is on, but nothing is recorded until it has been switched off and on again, so that
+  // notes saved with a song are not lost by playing it.
+  bool isKeepingOldNotes() const { return mTape.isHeld() && mIsCatching; }
 
   // ---- Saving inside the song ----
 
@@ -366,18 +376,6 @@ private:
       mCaught.startBeat = start;
       mCaught.endBeat = end;
     }
-  }
-
-  std::string aboutNotes() const {
-    if (mCaught.isEmpty)
-      return "Turn on Catch, then play the section once.";
-    if (mCaught.soundsUnclear)
-      return "This sounds like chords or drums, so the notes may be wrong.";
-    if (mCaught.notes.empty())
-      return "No clear notes yet. Try a higher Sensitivity or a lower Shortest note.";
-    if (mCaught.isFull)
-      return "Stopped after five minutes. " + whereToDrop();
-    return whereToDrop();
   }
 
   std::string whereToDrop() const {

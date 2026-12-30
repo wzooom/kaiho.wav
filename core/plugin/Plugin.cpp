@@ -2,7 +2,6 @@
 #include "IPlug_include_in_plug_src.h"
 #include "Window.h"
 #if PLUG_CATCHES_NOTES
-#include <filesystem>
 #include <fstream>
 #endif
 
@@ -194,6 +193,7 @@ double PLUG_CLASS_NAME::beatsPerBar() const {
 void PLUG_CLASS_NAME::OnIdle() {
   double params[kNumParams];
   readParams(params);
+  const NotesLock lock(mNotesMutex);
   mDSP.work(params, beatsPerBar());
 }
 
@@ -206,6 +206,7 @@ void PLUG_CLASS_NAME::finishListening() const {
 bool PLUG_CLASS_NAME::SerializeState(IByteChunk& chunk) const {
   if (!SerializeParams(chunk))
     return false;
+  const NotesLock lock(mNotesMutex);
   finishListening();
   const std::vector<std::uint8_t> notes = mDSP.listener().save();
   const std::int32_t size = std::int32_t(notes.size());
@@ -215,6 +216,7 @@ bool PLUG_CLASS_NAME::SerializeState(IByteChunk& chunk) const {
 }
 
 int PLUG_CLASS_NAME::UnserializeState(const IByteChunk& chunk, int startPos) {
+  constexpr int kNoNotesSize = 4;  // what the listener saves when it has heard nothing
   const int notesPos = UnserializeParams(chunk, startPos);
   std::int32_t size = 0;
   const int bytesPos = notesPos < 0 ? -1 : chunk.Get(&size, notesPos);
@@ -223,23 +225,28 @@ int PLUG_CLASS_NAME::UnserializeState(const IByteChunk& chunk, int startPos) {
     return notesPos;
   std::vector<std::uint8_t> notes(size);
   const int endPos = chunk.GetBytes(notes.data(), size, bytesPos);
+  // The host's own "Default" preset holds no notes, and choosing it must not throw any away.
+  if (size <= kNoNotesSize)
+    return endPos;
+  const NotesLock lock(mNotesMutex);
   if (!mDSP.listener().load(notes.data(), notes.size()))
     return notesPos;
   finishListening();
   return endPos;
 }
 
-std::string PLUG_CLASS_NAME::writeMidiFile() {
-  finishListening();
-  const std::vector<std::uint8_t> bytes = mDSP.listener().midiFile();
-  std::error_code error;
-  const std::filesystem::path folder = std::filesystem::temp_directory_path(error);
-  if (error || bytes.empty())
-    return "";
-  const std::filesystem::path path = folder / (PLUG_NAME ".mid");
+bool PLUG_CLASS_NAME::writeMidiFile(const std::string& path) {
+  std::vector<std::uint8_t> bytes;
+  {
+    const NotesLock lock(mNotesMutex);
+    finishListening();
+    bytes = mDSP.listener().midiFile();
+  }
+  if (bytes.empty())
+    return false;
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
   file.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
   file.close();
-  return file ? path.string() : "";
+  return bool(file);
 }
 #endif

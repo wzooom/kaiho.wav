@@ -5,6 +5,7 @@
 #include "dsp.h"
 #include "guard.h"
 #include <atomic>
+#include <mutex>
 #include <string>
 
 constexpr int kNumParams = int(std::size(PluginDSP::kParams));
@@ -22,14 +23,18 @@ public:
   void choosePreset(int preset);
 
 #if PLUG_CATCHES_NOTES
-  // Everything here is for the main thread. The notes are saved inside the song, after the knobs.
+  // The notes are saved inside the song, after the knobs. Hosts may save from any thread, so
+  // everything outside the audio thread takes this lock before it touches the listener.
+  using NotesLock = std::lock_guard<std::recursive_mutex>;
+  std::recursive_mutex& notesMutex() const { return mNotesMutex; }
+
   void OnIdle() override;
   bool SerializeState(iplug::IByteChunk& chunk) const override;
   int UnserializeState(const iplug::IByteChunk& chunk, int startPos) override;
 
   const catcher::Listener& listener() const { return mDSP.listener(); }
   bool isRecording() const { return mDSP.isRecording(); }
-  std::string writeMidiFile();  // returns its path, or nothing if it could not be written
+  bool writeMidiFile(const std::string& path);
 #endif
 
 private:
@@ -44,6 +49,7 @@ private:
   void finishListening() const;
   double beatsPerBar() const;
   mutable PluginDSP mDSP;  // mutable because saving first finishes the listening
+  mutable std::recursive_mutex mNotesMutex;
 #else
   PluginDSP mDSP;
 #endif
