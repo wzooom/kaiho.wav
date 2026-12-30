@@ -4,6 +4,8 @@
 Usage: tools/demos.py <Name> [output folder]. Reads plugins/<Name>/demos.json. Needs numpy and ffmpeg.
 A demo is {"clip": id, "preset": preset name, "layer": "kick" (optional)} for effects,
 or {"riff": chords|onefinger|bass|arp|lead|scale, "preset": preset name, "bpm": number} for instruments.
+An instrument can bring its own tune: "riff" is then a new short name, with "title": "what you hear" and
+"notes": [[beat, length in beats, note number, velocity 0 to 1], ...] over 16 beats.
 A layer is a kick added after the plugin, in both versions, as you would hear it in a song.
 """
 import json, pathlib, re, subprocess, sys, tempfile
@@ -30,8 +32,8 @@ def main():
     for d in json.loads((folder / "demos.json").read_text()):
         i = presets.index(d["preset"]); wet = tmp / "wet.f32"
         if info["instrument"]:
-            c = dict(title={"onefinger": "Four single notes", "scale": "C major scale"}.get(d["riff"], d["riff"].capitalize()), bpm=d.get("bpm", 120), beats=16, credit="", licence="", url=""); id = d["riff"]; dry = None
-            subprocess.run([exe, str(i), str(c["bpm"]), wet, "riff:" + d["riff"], "16"], check=True)
+            c = dict(title={"onefinger": "Four single notes", "scale": "C major scale"}.get(d["riff"], d.get("title", d["riff"].capitalize())), bpm=d.get("bpm", 120), beats=16, credit="", licence="", url=""); id = d["riff"]; dry = None
+            subprocess.run([exe, str(i), str(c["bpm"]), wet, "notes:" + ";".join(",".join(map(str, n)) for n in d["notes"]) if "notes" in d else "riff:" + d["riff"], "16"], check=True)
         else:
             c = clips[d["clip"]]; id = c["id"]; dry = load(ROOT / "clips" / f"{id}.flac"); src = tmp / "in.f32"; (dry * 0.6).astype("<f4").tofile(src); dry = dry * 0.6
             subprocess.run([exe, str(i), str(c["bpm"]), wet, src], check=True)
