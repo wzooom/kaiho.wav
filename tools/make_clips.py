@@ -122,6 +122,77 @@ def supersaw(beats, bpm):
     return x
 
 
+# Tunes with one note at a time: start and length in beats, then the note number.
+SUNG_TUNE = [
+    (0, 0.9, 69), (1, 0.9, 72), (2, 1.8, 76), (4, 0.9, 74), (5, 0.9, 72), (6, 1.8, 69),
+    (8, 0.9, 67), (9, 0.9, 72), (10, 1.8, 76), (12, 0.9, 74), (13, 0.9, 71), (14, 1.8, 67),
+]  # fmt: skip
+HUMMED_TUNE = [
+    (0.06, 0.85, 57), (1.1, 0.8, 60), (1.94, 1.7, 64), (4.09, 0.8, 62), (4.95, 0.9, 60),
+    (6.08, 1.6, 57), (8.05, 0.85, 60), (9.09, 0.75, 62), (9.95, 1.7, 64), (12.07, 0.8, 67),
+    (12.94, 0.95, 64), (14.06, 1.6, 60),
+]  # fmt: skip
+BASS_TUNE = [
+    (bar * 4 + beat, length, root + step)
+    for bar, root in enumerate((33, 29, 36, 31))
+    for beat, length, step in ((0, 0.7, 0), (1, 0.4, 0), (1.5, 0.4, 12), (2.5, 0.4, 7), (3, 0.7, 0))
+]
+LEAD_TUNE = [
+    (bar * 4 + i * 0.5, 0.42, note)
+    for bar, notes in enumerate(
+        (
+            (81, 76, 72, 76, 81, 84, 83, 79),
+            (81, 77, 72, 77, 81, 84, 86, 84),
+            (79, 76, 72, 76, 79, 84, 83, 79),
+            (79, 74, 71, 74, 79, 83, 81, 79),
+        )
+    )
+    for i, note in enumerate(notes)
+]
+
+
+def sung_tone(hz):
+    """How strongly a voice singing "ah" carries each frequency."""
+    formants = ((800, 130, 1), (1150, 150, 0.6), (2900, 250, 0.2))  # Hz, width in Hz, strength
+    return sum(gain / (1 + ((hz - centre) / width) ** 2) for centre, width, gain in formants)
+
+
+def hummed_tone(hz):
+    return 1 / (1 + (hz / 350) ** 3)
+
+
+def bass_tone(hz):
+    return 1 / (1 + (hz / 300) ** 2)
+
+
+def lead_tone(hz):
+    return 1 / (1 + (hz / 3500) ** 2)
+
+
+def tune(notes, beats, bpm, tone, glide=0.0, vibrato=0.0):
+    """Plays one note at a time. `glide` is in seconds, `vibrato` in semitones."""
+    x = np.zeros(frames(beats, bpm))
+    previous = notes[0][2]
+    for start, length, note in notes:
+        n = frames(length, bpm)
+        seconds = np.arange(n) / SR
+        pitch = np.full(n, float(note))
+        if glide:
+            pitch += (previous - note) * np.exp(-seconds / glide)
+        pitch += vibrato * np.minimum(1, seconds / 0.4) * np.sin(2 * np.pi * 5.5 * seconds)
+        hz = 440 * 2 ** ((pitch - 69) / 12)
+        cycles = np.cumsum(hz) / SR
+        sound = np.zeros(n)
+        for harmonic in range(1, int(8000 / hz.max()) + 1):
+            strength = tone(harmonic * hz) / harmonic
+            sound += strength * np.sin(2 * np.pi * harmonic * cycles)
+        envelope = np.minimum(1, seconds / 0.02) * np.minimum(1, (seconds[-1] - seconds) / 0.04)
+        at = frames(start, bpm)
+        x[at : at + n] += sound * envelope / np.sqrt((sound**2).mean())
+        previous = note
+    return np.stack([x, x], 1)
+
+
 def kick():
     seconds = np.arange(int(0.4 * SR)) / SR
     cycles = np.cumsum(47 + 210 * np.exp(-seconds * 36))
@@ -282,6 +353,19 @@ def synthetic_clips():
     yield make_clip(x, "beat", "Dance beat", "drums", 140, 16, **OWN_WORK)
 
 
+def tune_clips():
+    x = tune(SUNG_TUNE, 16, 110, sung_tone, glide=0.03, vibrato=0.35)
+    yield make_clip(x, "sung-tune", "A made-up singing voice", "voice", 110, 16, **OWN_WORK)
+    x = tune(HUMMED_TUNE, 16, 100, hummed_tone, glide=0.05, vibrato=0.25)
+    yield make_clip(
+        x, "hummed-tune", "A hummed tune, a little off the beat", "voice", 100, 16, **OWN_WORK
+    )
+    x = tune(BASS_TUNE, 16, 124, bass_tone)
+    yield make_clip(x, "bass-line", "Synth bass", "bass", 124, 16, **OWN_WORK)
+    x = tune(LEAD_TUNE, 16, 128, lead_tone)
+    yield make_clip(x, "lead-line", "Synth lead", "lead", 128, 16, **OWN_WORK)
+
+
 def voice(folder, sentences, beats, bpm, gap=0.45):
     """Joins spoken sentences, each named by its LJ Speech id, with a pause between them."""
     x = np.zeros((int(beats * 60 / bpm * SR), 2))
@@ -341,6 +425,7 @@ def main():
     clips = [
         *piano_clips(args.vsco),
         *synthetic_clips(),
+        *tune_clips(),
         *voice_clips(args.voice),
         *song_clips(args.songs),
     ]

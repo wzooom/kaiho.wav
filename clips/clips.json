@@ -40,6 +40,46 @@
     "url": ""
   },
   {
+    "id": "sung-tune",
+    "title": "A made-up singing voice",
+    "kind": "voice",
+    "bpm": 110,
+    "beats": 16,
+    "credit": "Made for this project",
+    "licence": "CC0 1.0",
+    "url": ""
+  },
+  {
+    "id": "hummed-tune",
+    "title": "Humming, a little off the beat",
+    "kind": "voice",
+    "bpm": 100,
+    "beats": 16,
+    "credit": "Made for this project",
+    "licence": "CC0 1.0",
+    "url": ""
+  },
+  {
+    "id": "bass-line",
+    "title": "Synth bass",
+    "kind": "bass",
+    "bpm": 124,
+    "beats": 16,
+    "credit": "Made for this project",
+    "licence": "CC0 1.0",
+    "url": ""
+  },
+  {
+    "id": "lead-line",
+    "title": "Synth lead",
+    "kind": "lead",
+    "bpm": 128,
+    "beats": 16,
+    "credit": "Made for this project",
+    "licence": "CC0 1.0",
+    "url": ""
+  },
+  {
     "id": "voice-spoken",
     "title": "A spoken sentence",
     "kind": "voice",
