@@ -1,6 +1,7 @@
 #pragma once
 #include <ctime>
 #include <map>
+#include <thread>
 
 using NC = NoteCatcherDSP;
 using Changes = std::vector<std::pair<int, double>>;
@@ -222,8 +223,7 @@ static std::vector<double> with(const Changes& changes) {
 }
 
 static void finishWork(NC& plugin, const std::vector<double>& params) {
-  while (plugin.work(params.data())) {
-  }
+  plugin.finish(params.data());
 }
 
 struct Scenario {
@@ -893,6 +893,205 @@ static void testSaving(Bench& t) {
   t.expect(survived, "200 scrambled saves never lead to a broken MIDI file");
 }
 
+// Notes on their way in and out of a song, when things happen in an awkward order.
+
+static void testSavingUnheardSound(Bench& t) {
+  // The window has never been opened, and nothing has called work().
+  const Player player = playerAtBar9();
+  Scenario scenario(player);
+  stream(*scenario.plugin, render(player, eightNotes()), scenario.params, scenario.host);
+  scenario.params[NC::kOctave] = 4;
+  scenario.plugin->finish(scenario.params.data());
+  const ReadFile file = MidiReader::read(scenario.plugin->listener().midiFile());
+  const Bytes saved = scenario.plugin->listener().save();
+  bool right = file.isGood && file.notes.size() == 8;
+  for (int i = 0; right && i < 8; ++i)
+    right = file.notes[i].pitch == kEight[i] + 12;
+
+  Scenario reopened;
+  reopened.plugin->listener().load(saved.data(), saved.size());
+  right = right && pitchesOf(reopened.result()) == kEight;
+  t.expect(right, "finish() makes notes and saves whole, with a window that was never opened");
+}
+
+static Bytes savedTune(const Player& player, const std::vector<Note>& tune) {
+  Scenario scenario(player);
+  scenario.hear(render(player, tune));
+  return scenario.plugin->listener().save();
+}
+
+static void testLoadingEarly(Bench& t) {
+  const Player player = playerAtBar9();
+  const Bytes saved = savedTune(player, eightNotes());
+  NC plugin;
+  const bool loaded = plugin.listener().load(saved.data(), saved.size());
+  auto params = with({{NC::kCatch, 0}, {NC::kPreview, 1}});
+  plugin.finish(params.data());
+  plugin.reset(kRate, 256);
+  Run host;
+  host.bpm = 120;
+  host.startBeat = 32;
+  const double level = peak(stream(plugin, silence(2, 5, kRate), params, host));
+  t.expect(loaded && level > 0.01, "notes loaded before the first reset are still previewed",
+           fmt("peak %.1f dB", toDb(level)));
+}
+
+static void testKeepingLoadedNotes(Bench& t) {
+  const std::vector<int> other = {72, 71, 69, 67};
+  const Bytes saved = savedTune(playerAtBar9(), eightNotes());
+  Scenario scenario;  // Catch is on, as it was when the song was saved
+  scenario.plugin->listener().load(saved.data(), saved.size());
+  scenario.hear(bars(other, 4));
+  scenario.stop();
+  scenario.host.startBeat = 16;
+  scenario.hear(bars(other, 4));
+  const std::string message = scenario.plugin->listener().message();
+  const bool kept = pitchesOf(scenario.result()) == kEight && !scenario.plugin->isRecording();
+  t.expect(kept, "with Catch left on, opening a song and playing keeps its notes", message);
+
+  scenario.stop();
+  scenario.set(NC::kCatch, 0);
+  scenario.set(NC::kCatch, 1);
+  scenario.host.startBeat = 8;
+  t.expect(pitchesOf(scenario.hear(bars(other, 4))) == other,
+           "switching Catch off and on starts a new take");
+
+  Scenario empty;
+  const Bytes nothing = NC().listener().save();
+  const bool loaded = empty.plugin->listener().load(nothing.data(), nothing.size());
+  t.expect(loaded && pitchesOf(empty.hear(bars(other, 4))) == other,
+           "a song saved with no notes catches straight away");
+}
+
+// Builds saves by hand, from the layout in listener.h.
+struct HandMadeSave {
+  double secondsPerFrame = 0.01;
+  std::vector<catcher::Stretch> stretches = {{0, 0, 120}};
+  int frames = 100;
+
+  static void add(Bytes& bytes, const void* data, size_t size) {
+    const auto* from = static_cast<const std::uint8_t*>(data);
+    bytes.insert(bytes.end(), from, from + size);
+  }
+  static void addDecimal(Bytes& bytes, double value) { add(bytes, &value, sizeof value); }
+  static void addCount(Bytes& bytes, size_t count) {
+    const std::uint32_t value = std::uint32_t(count);
+    add(bytes, &value, sizeof value);
+  }
+
+  Bytes bytes() const {
+    Bytes result = {'N', 't', 'C', '1', 1};
+    addDecimal(result, secondsPerFrame);
+    addDecimal(result, 0);
+    addCount(result, stretches.size());
+    for (const catcher::Stretch& stretch : stretches) {
+      addDecimal(result, stretch.second);
+      addDecimal(result, stretch.beat);
+      addDecimal(result, stretch.bpm);
+    }
+    addCount(result, size_t(frames));
+    // One long A, loud and clear.
+    const std::uint8_t frame[6] = {0, 69, 0, 100, 255, 200};
+    for (int i = 0; i < frames; ++i)
+      add(result, frame, sizeof frame);
+    return result;
+  }
+  bool isAccepted() const {
+    NC plugin;
+    const Bytes save = bytes();
+    return plugin.listener().load(save.data(), save.size());
+  }
+};
+
+static void testLoadLimits(Bench& t) {
+  HandMadeSave good;
+  HandMadeSave tooLong;
+  tooLong.frames = 31000;
+  HandMadeSave backwards;
+  backwards.stretches = {{0, 0, 120}, {0.5, 1, 90}, {0.4, 1.1, 120}};
+  HandMadeSave leaping;
+  leaping.stretches = {{0, 0, 120}, {0.5, 1e6, 120}};
+  HandMadeSave placeless;
+  placeless.stretches.clear();
+  const bool refused = !tooLong.isAccepted() && !backwards.isAccepted() && !leaping.isAccepted() &&
+                       !placeless.isAccepted();
+  t.expect(good.isAccepted() && refused, "a save no real take could make is refused");
+
+  HandMadeSave racing;  // each step is allowed, but together they are faster than any song
+  racing.stretches.clear();
+  for (int i = 0; i < 8; ++i)
+    racing.stretches.push_back({0.1 * i, 9.0 * i, 999});
+  NC plugin;
+  const Bytes save = racing.bytes();
+  const bool loaded = plugin.listener().load(save.data(), save.size());
+  plugin.finish(with({}).data());
+  double longest = 0;
+  double shortest = 1e9;
+  for (const auto& note : plugin.listener().caught().notes) {
+    longest = std::max(longest, note.length);
+    shortest = std::min(shortest, note.length);
+  }
+  t.expect(loaded && shortest > 0 && longest > 10 && longest <= 999 / 60.0 + 0.01,
+           "no loaded note is longer than its sound allows", fmt("%.1f beats at most", longest));
+}
+
+// ---- Two threads, as in a real host ----
+
+static void testTwoThreads(Bench& t) {
+  NC plugin;
+  plugin.reset(kRate, 256);
+  const Audio audio = render({}, eightNotes(0, 0.1, 0.5, 0.45));
+  std::atomic<bool> isDone{false};
+  double loudest = 0;
+  // Goes round a cycle quickly, with the preview on, while this thread listens, saves and loads.
+  std::thread player([&] {
+    constexpr int kBlock = 256;
+    const auto params = with({{NC::kPreview, 1}});
+    std::vector<double> left(kBlock);
+    std::vector<double> right(kBlock);
+    double* out[2] = {left.data(), right.data()};
+    const int blocks = int(audio[0].size()) / kBlock;
+    for (int i = 0; i < 60 * blocks; ++i) {
+      const int at = i % blocks * kBlock;
+      const double* in[2] = {audio[0].data() + at, audio[1].data() + at};
+      const gs::Transport song{120, at * 2 / kRate, true};
+      plugin.process({in, out, 2, kBlock, params.data(), song, nullptr, 0});
+      for (double y : left)
+        loudest = std::max(loudest, std::abs(y));
+    }
+    isDone = true;
+  });
+
+  bool isGood = true;
+  auto params = with({{NC::kPreview, 1}});
+  for (int i = 0; !isDone; ++i) {
+    params[NC::kHarmony] = i % 6;
+    params[NC::kCatch] = i % 50 != 0;
+    plugin.work(params.data());
+    if (i % 40 == 0) {
+      const Bytes saved = plugin.listener().save();
+      isGood = isGood && plugin.listener().load(saved.data(), saved.size());
+    }
+    const Bytes file = plugin.listener().midiFile();
+    isGood = isGood && (file.empty() || MidiReader::read(file).isGood);
+  }
+  player.join();
+
+  // Whatever the two threads did to each other, the next take is right.
+  params[NC::kCatch] = 0;
+  plugin.finish(params.data());
+  params[NC::kCatch] = 1;
+  params[NC::kHarmony] = 0;
+  Run song;
+  song.bpm = 120;
+  song.startBeat = 32;
+  stream(plugin, audio, params, song);
+  plugin.finish(params.data());
+  t.expect(isGood && pitchesOf(plugin.listener().caught()) == kEight && loudest < 1,
+           "playing, listening, saving and loading at once never break each other",
+           fmt("peak %.1f dB", toDb(loudest)));
+}
+
 // ---- Preview ----
 
 static void testPreview(Bench& t) {
@@ -967,6 +1166,31 @@ static void testPreview(Bench& t) {
            fmt("peak %.1f dB, largest step %.4f", toDb(peak(jumpy)), biggestStep(jumpy)));
 }
 
+static void testPreviewStandingStill(Bench& t) {
+  // The host says it is playing, but the position stays in the middle of a note.
+  const Bytes saved = savedTune(playerAtBar9(), eightNotes());
+  bool isGood = true;
+  double heard = 0;
+  double left = 0;
+  for (int block : {64, 1024, 4096}) {
+    NC plugin;
+    plugin.reset(kRate, block);
+    plugin.listener().load(saved.data(), saved.size());
+    auto params = with({{NC::kCatch, 0}, {NC::kPreview, 1}, {NC::kPreviewLevel, -12}});
+    plugin.finish(params.data());
+    Audio out = silence(2, 2, kRate);
+    for (size_t at = 0; at + block <= out[0].size(); at += block) {
+      double* both[2] = {out[0].data() + at, out[1].data() + at};
+      plugin.process({both, both, 2, block, params.data(), {120, 33.3, true}, nullptr, 0});
+    }
+    heard = std::max(heard, peak(out));
+    left = std::max(left, rms(out, size_t(0.5 * kRate)));
+    isGood = isGood && biggestStep(out) < 0.04;
+  }
+  t.expect(isGood && heard > 0.01 && left == 0, "it fades out when the song stops moving",
+           fmt("%.0f dB after half a second", toDb(left)));
+}
+
 // ---- MIDI files ----
 
 static void testMidiWriter(Bench& t) {
@@ -983,6 +1207,44 @@ static void testMidiWriter(Bench& t) {
   finishWork(plugin, params);
   t.expect(plugin.listener().midiFile().empty(), "there is no file before anything is caught",
            plugin.listener().message());
+}
+
+static void testOverlappingNotes(Bench& t) {
+  // Overlaps within a line, between the lines, and two notes at the very same moment.
+  const std::vector<catcher::Note> notes = {
+      {0, 2, 60, 80, false}, {0, 4, 64, 80, true},     {1, 1, 59, 80, false}, {2, 1, 64, 80, false},
+      {3, 1, 62, 80, false}, {3, 1, 62, 80, false},    {3, 9, 65, 80, true},  {4, 1, 65, 80, false},
+      {6, 1, 65, 80, true},  {6, 0.0001, 65, 80, true}};
+  const ReadFile file = MidiReader::read(catcher::MidiFile::write(notes, 0, 8, 120));
+  bool right = file.isGood && file.notes.size() == 8;
+  if (right) {
+    right = file.notes[0].pitch == 60 && file.notes[0].length == 1;  // up to the next in its line
+    right = right && file.notes[1].length == 1;
+    right = right && file.notes[2].pitch == 64 && file.notes[2].length == 2;  // the other line
+  }
+  t.expect(right, "overlapping notes are trimmed, so the file is always valid",
+           fmt("%d notes", int(file.notes.size())));
+}
+
+static void testTempoOfNothing(Bench& t) {
+  const Audio audio = render({}, eightNotes(0, 1));
+  bool right = true;
+  for (double bpm : {0.0, -20.0, double(NAN)}) {
+    NC plugin;
+    plugin.reset(kRate, 256);
+    const auto params = with({});
+    for (size_t at = 0; at + 256 <= audio[0].size(); at += 256) {
+      Audio out = silence(2, 0.01, kRate);
+      const double* in[2] = {audio[0].data() + at, audio[1].data() + at};
+      double* to[2] = {out[0].data(), out[1].data()};
+      const gs::Transport song{bpm, at * 2 / kRate, true};
+      plugin.process({in, to, 2, 256, params.data(), song, nullptr, 0});
+    }
+    finishWork(plugin, params);
+    const auto& caught = plugin.listener().caught();
+    right = right && caught.bpm == 120 && isRight(compare(caught.notes, eightNotes(0, 1), 120));
+  }
+  t.expect(right, "a host with no tempo to give counts as 120 BPM");
 }
 
 static void pluginTests(Bench& t) {
@@ -1002,8 +1264,16 @@ static void pluginTests(Bench& t) {
   testNoSongPosition(t);
   testFiveMinutes(t);
   testSaving(t);
+  testSavingUnheardSound(t);
+  testLoadingEarly(t);
+  testKeepingLoadedNotes(t);
+  testLoadLimits(t);
+  testTwoThreads(t);
   testPreview(t);
+  testPreviewStandingStill(t);
   testMidiWriter(t);
+  testOverlappingNotes(t);
+  testTempoOfNothing(t);
 }
 
 static void pluginDemos(Bench&) {}

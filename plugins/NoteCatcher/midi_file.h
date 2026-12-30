@@ -36,13 +36,33 @@ private:
     int pitch, velocity;
   };
 
+  static constexpr long long kNever = 1LL << 62;
+
   static long long ticks(double beats) { return std::llround(beats * kTicksPerBeat); }
 
-  static std::vector<Event> eventsFor(const std::vector<Note>& notes, double startBeat) {
+  // A note stops where the next one in its line starts, and where any other note takes over its
+  // pitch: the file format has no way to hold the same pitch twice at once.
+  static std::vector<Event> eventsFor(std::vector<Note> notes, double startBeat) {
+    auto startTick = [&](const Note& note) { return std::max(0LL, ticks(note.start - startBeat)); };
+    std::stable_sort(notes.begin(), notes.end(),
+                     [&](const Note& a, const Note& b) { return startTick(a) < startTick(b); });
+    long long nextInLine[2];
+    long long nextAtPitch[128];
+    std::fill(std::begin(nextInLine), std::end(nextInLine), kNever);
+    std::fill(std::begin(nextAtPitch), std::end(nextAtPitch), kNever);
+
     std::vector<Event> events;
-    for (const Note& note : notes) {
-      const long long on = std::max(0LL, ticks(note.start - startBeat));
-      const long long off = std::max(on + 1, ticks(note.start + note.length - startBeat));
+    for (auto it = notes.rbegin(); it != notes.rend(); ++it) {
+      const Note& note = *it;
+      const long long on = startTick(note);
+      const long long wanted = std::max(on + 1, ticks(note.start + note.length - startBeat));
+      long long& lineLimit = nextInLine[note.isHarmony];
+      long long& pitchLimit = nextAtPitch[note.pitch & 127];
+      const long long off = std::min({wanted, lineLimit, pitchLimit});
+      if (off <= on)
+        continue;
+      lineLimit = on;
+      pitchLimit = on;
       events.push_back({on, true, note.pitch, std::clamp(note.velocity, 1, 127)});
       events.push_back({off, false, note.pitch, 0});
     }

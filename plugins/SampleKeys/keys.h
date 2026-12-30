@@ -3,27 +3,45 @@
 
 namespace samplekeys {
 
-// The keys being held down, oldest first. Glide needs them to slide back when one is let go.
+// The keys being held, by a finger or by the pedal, oldest first. Glide needs them to slide back
+// when one is let go.
 class HeldKeys {
 public:
-  void clear() { mCount = 0; }
+  void clear() {
+    mCount = 0;
+    mPedal = false;
+  }
   void press(const Voice::Note& note) {
-    letGo(note.key);
+    remove(note.key);
     if (mCount == kMost)
-      letGo(mKeys[0].note.key);
-    mKeys[mCount++] = {note, true};
+      remove(mKeys[0].note.key);
+    mKeys[mCount++] = {note, true, false};
   }
   void letGo(int key) {
-    keepIf([&](const Held& held) { return held.note.key != key; });
+    if (!mPedal) {
+      remove(key);
+      return;
+    }
+    for (int i = 0; i < mCount; ++i) {
+      if (mKeys[i].note.key == key)
+        mKeys[i].byPedal = true;
+    }
   }
+  void setPedal(bool down) {
+    mPedal = down;
+    if (!down)
+      keepIf([](const Held& held) { return !held.byPedal; });
+  }
+  // The pedal is let go for all keys, as nobody can tell who pressed it.
   void dropSongKeys(bool keepNew) {
+    setPedal(false);
     keepIf([&](const Held& held) { return !held.note.fromSong || (keepNew && held.isNew); });
   }
   void startBuffer() {
     for (int i = 0; i < mCount; ++i)
       mKeys[i].isNew = false;
   }
-  bool isDown(int key) const {
+  bool isHeld(int key) const {
     for (int i = 0; i < mCount; ++i) {
       if (mKeys[i].note.key == key)
         return true;
@@ -37,8 +55,12 @@ private:
   static constexpr int kMost = 24;
   struct Held {
     Voice::Note note;
-    bool isNew = false;  // pressed since the last buffer began
+    bool isNew = false;    // pressed since the last buffer began
+    bool byPedal = false;  // its key is up, and the pedal holds it
   };
+  void remove(int key) {
+    keepIf([&](const Held& held) { return held.note.key != key; });
+  }
   template <class Test>
   void keepIf(Test keep) {
     int kept = 0;
@@ -50,6 +72,7 @@ private:
   }
   Held mKeys[kMost];
   int mCount = 0;
+  bool mPedal = false;
 };
 
 // Notices when the song stops or jumps, because the note-offs of the notes it was playing may

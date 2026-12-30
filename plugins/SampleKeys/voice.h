@@ -57,6 +57,7 @@ public:
     mReleased = false;
     mChoked = false;
     mLevel = 0;
+    mSecondsHeld = 0;
     mActive = true;
     mGainPrimed = false;
     mTouch = touchFor(note.velocity);
@@ -66,7 +67,10 @@ public:
   }
 
   // Slides to another key without starting the sound again.
-  void slideTo(const Note& note) { take(note); }
+  void slideTo(const Note& note) {
+    take(note);
+    mSecondsHeld = 0;
+  }
   void slideFrom(double semitones) { mSemitones = semitones; }
 
   // Fades out, from wherever the volume is now. Asking again can only make it sooner.
@@ -98,6 +102,10 @@ public:
     mAttack = std::min(1.0, mAttack + mAttackStep);
     if (!region.loop && mReader.samplesLeft(region) < kEndSeconds * mHostRate)
       fadeOut(kEndSeconds);
+    // If the host loses a note-off, a loop would otherwise go on for ever.
+    mSecondsHeld += 1 / mHostRate;
+    if (region.loop && mSecondsHeld > kLongestLoopSeconds)
+      fadeOut(kLoopFadeSeconds);
     mFade += mFadeStep;
     if (mFade >= 1) {
       mActive = false;
@@ -125,7 +133,7 @@ public:
 
   // How much this note adds to the total, for keeping chords from getting too loud.
   double power() const {
-    const double level = mLevel * mSound->outline(mReader.time());
+    const double level = mLevel * mReader.outline();
     return level * level;
   }
 
@@ -148,6 +156,8 @@ private:
   static constexpr double kShortestFade = 0.005;
   static constexpr double kChokeSeconds = 0.010;
   static constexpr double kEndSeconds = 0.008;
+  static constexpr double kLongestLoopSeconds = 30;
+  static constexpr double kLoopFadeSeconds = 3;
   static constexpr int kHighestShift = 30;
   static constexpr int kDeepestShift = -24;
 
@@ -177,6 +187,7 @@ private:
   double mAttack = 0, mAttackStep = 1;
   double mFade = 0, mFadeStep = 0;  // 0, then up to 1 as the note fades out
   double mLevel = 0;
+  double mSecondsHeld = 0;  // since the last key press
   double mTouch = 1, mTouchTarget = 1, mTouchStep = 1;
   double mGain = 0, mGainTarget = 0;
   bool mGainPrimed = false;

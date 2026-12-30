@@ -36,7 +36,7 @@ public:
           "low keys run slow, like an old sampler."),
       gs::Param::choice("Play", kWhileHeld, kPlays,
                         "Whole sound plays to the end after a tap. While held stops when you let "
-                        "go. Loop repeats until you let go."),
+                        "go. Loop repeats until you let go, for up to half a minute."),
       gs::Param::knob("Start", 0, 0, 100, "%", "Where in the sound each note begins."),
       gs::Param::knob("End", 100, 0, 100, "%", "Where in the sound each note ends or loops back."),
       gs::Param::choice("Octave", 2, kOctaves, "Moves the whole keyboard up or down."),
@@ -135,7 +135,7 @@ private:
 
   static constexpr int kNumSounds = samplekeys::kNumSounds;
   static constexpr int kMostNotes = 12;
-  static constexpr int kNumVoices = 20;     // leaves room for notes that are being cut off
+  static constexpr int kNumVoices = 64;     // leaves room for a fast run of notes being cut off
   static constexpr int kControlEvery = 16;  // samples between updates of slow-moving things
   static constexpr double kShortestRegion = 0.04;
   static constexpr double kSongStopSeconds = 0.25;
@@ -171,7 +171,7 @@ private:
     mCrushMixTarget = gs::smoothstep(params[kCrush] / 12);
     mGliding = params[kGlide] > 0.5;
     mGlideStep = stepFor(std::max(0.002, params[kGlide] * 0.001 / 4) / kControlEvery);
-    letGoOfFinishedTaps();
+    letGoOfUnheldNotes();
     if (mPrimed)
       return;
 
@@ -182,17 +182,6 @@ private:
     mToneOctaves.snap(std::log2(params[kTone]));
     mOctave.snap(octaveShift(params));
   }
-  // Whole sound carries on after its key is let go. Leaving that setting must not turn such a
-  // note into one that loops for ever.
-  void letGoOfFinishedTaps() {
-    if (mPlay == kWholeSound)
-      return;
-    for (auto& voice : mVoices) {
-      if (voice.held() && !mKeys.isDown(voice.key()))
-        voice.release(mReleaseSeconds);
-    }
-  }
-
   static double octaveShift(const double* params) { return 12 * (choice(params[kOctave], 5) - 2); }
 
   // ---- The song ----
@@ -208,6 +197,7 @@ private:
         if (voice.active() && !stays)
           voice.release(std::min(mReleaseSeconds, kSongStopSeconds));
       }
+      letGoOfUnheldNotes();
       mBendTarget = 0;
     }
     mKeys.startBuffer();
@@ -231,9 +221,18 @@ private:
         mBendTarget = 2 * std::clamp(event.value, -1.0, 1.0);
         break;
       case gs::NoteEvent::Control:
-        if (event.note == 120 || event.note == 123)
-          letGoOfEverything();
+        handleControl(event.note, event.value);
         break;
+    }
+  }
+
+  void handleControl(int controller, double value) {
+    constexpr int kPedal = 64, kAllSoundOff = 120, kAllNotesOff = 123;
+    if (controller == kPedal) {
+      mKeys.setPedal(value >= 0.5);
+      letGoOfUnheldNotes();
+    } else if (controller == kAllSoundOff || controller == kAllNotesOff) {
+      letGoOfEverything();
     }
   }
 
@@ -273,10 +272,16 @@ private:
 
   void letGo(int key) {
     mKeys.letGo(key);
+    letGoOfUnheldNotes();
+  }
+
+  // Whole sound carries on without its key. Changing that setting must not turn such a note into
+  // one that loops for ever, so this is also called when the knobs are read.
+  void letGoOfUnheldNotes() {
     if (mPlay == kWholeSound)
       return;
     for (auto& voice : mVoices) {
-      if (!voice.held() || voice.key() != key)
+      if (!voice.held() || mKeys.isHeld(voice.key()))
         continue;
       if (mGliding && mKeys.any() && voice.canSlide())
         voice.slideTo(mKeys.newest());

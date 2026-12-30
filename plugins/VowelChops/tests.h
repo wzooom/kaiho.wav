@@ -447,15 +447,22 @@ struct Host {
 static void checkRepeat(Bench& t) {
   // clang-format off
   static const Host kHosts[] = {
-    {"120 BPM", 120, true, true, 256},   {"90 BPM", 90, true, true, 256},
-    {"no position", 120, true, false, 4096}, {"no tempo", 0, false, true, 256},
-    {"no tempo, playing", 0, true, true, 4096}, {"12 BPM", 12, true, true, 4096},
-    {"5 BPM", 5, true, true, 4096},      {"999 BPM", 999, true, true, 4096}};
+    {"120 BPM",           120, true,  true,  256},
+    {"90 BPM",            90,  true,  true,  256},
+    {"no position",       120, true,  false, 4096},
+    {"no tempo",          0,   false, true,  256},
+    {"no tempo, playing", 0,   true,  true,  4096},
+    {"12 BPM",            12,  true,  true,  4096},
+    {"5 BPM",             5,   true,  true,  4096},
+    {"999 BPM",           999, true,  true,  4096},
+  };
+  // clang-format on
   bool ok = true;
   std::string wrong;
   for (auto& host : kHosts) {
     for (int rate = 1; rate <= 3; ++rate) {
-      if (host.bpm > 900 && rate > 1) continue;   // 33 chops a second blur into one
+      if (host.bpm > 900 && rate > 1)
+        continue;  // 33 chops a second blur into one
       Player player({{P::kRepeat, double(rate)}, {P::kLength, 1000}, {P::kBreath, 0}});
       player.bpm = host.bpm;
       player.playing = host.playing;
@@ -467,7 +474,8 @@ static void checkRepeat(Bench& t) {
       const double lastGap = 0.1 * beatSeconds / (1 << (rate - 1));
       const Audio audio = player.play(beats * beatSeconds - lastGap, {{0, Event::On, 72}});
       const int got = countChops(audio);
-      if (got == wanted) continue;
+      if (got == wanted)
+        continue;
       ok = false;
       wrong += fmt("%s at rate %d: %d, not %d. ", host.name, rate, got, wanted);
     }
@@ -485,7 +493,6 @@ static void checkDoubles(Bench& t) {
       most = std::max(most, std::abs(audio[0][i] - audio[1][i]));
     return most;
   };
-  // clang-format on
   t.expect(widest(0) < 1e-12 && widest(100) > 0.05,
            "Doubles goes from exactly mono to properly wide");
 }
@@ -554,7 +561,9 @@ static void checkSmoothKnobs(Bench& t) {
     {P::kCrush, 0, 30, 0.3},
     {P::kCrush, 30, 100, 0.45},
     {P::kDoubles, 0, 100, 0.2},
-    {P::kOutput, -24, 0, 0.2}};
+    {P::kOutput, -24, 0, 0.2},
+  };
+  // clang-format on
   for (auto& step : kSteps) {
     double sum = 0;
     int count = 0;
@@ -577,7 +586,8 @@ static void checkPresetLoudness(Bench& t) {
   Run tune;
   tune.bpm = 120;
   static const int kNotes[] = {60, 64, 67, 72};
-  for (int i = 0; i < 8; ++i) tune.notes.push_back({double(i), 0.9, kNotes[i % 4]});
+  for (int i = 0; i < 8; ++i)
+    tune.notes.push_back({double(i), 0.9, kNotes[i % 4]});
   Samples levels;
   for (int i = 0; i < int(std::size(P::kPresets)); ++i)
     levels.push_back(toDb(loudest(run<P>(silence(2, 4, 44100), preset<P>(i), tune))));
@@ -589,13 +599,12 @@ static void checkPresetLoudness(Bench& t) {
 
 // ---- Ear safety ----
 struct SweepResult {
-  double seems = 0;                               // loudest 50 ms, as the ear hears it
-  double bump = 0;                                // loudest 50 ms against the usual for that note
-  double piercing = 0;                            // loudest 50 ms between 2 and 5 kHz
+  double seems = 0;     // loudest 50 ms, as the ear hears it
+  double bump = 0;      // loudest 50 ms against the usual for that note
+  double piercing = 0;  // loudest 50 ms between 2 and 5 kHz
   double highestPeak = 0;
   std::string where;
 };
-// clang-format on
 
 // Holds a note on each vowel while Formant slides from end to end, so that every overtone passes
 // slowly through every resonance, with no breath or doubles to soften it.
@@ -891,6 +900,22 @@ static void checkLoopWrap(Bench& t) {
   t.expect(ended, "and nothing older hangs on, even if note-offs are lost");
 }
 
+// Some hosts give no tempo. The position moving backwards must still end what the song was holding.
+static void checkLoopWithoutTempo(Bench& t) {
+  Player player({{P::kRepeat, 2}});
+  player.bpm = 0;
+  player.beat = 15;
+  player.play(0.3, {{0, Event::On, 60}});
+  player.beat = 15.6;
+  const double beforeWrap = loudest(player.play(0.5));
+  player.beat = 0;
+  player.play(0.2);
+  const double afterWrap = peak(player.play(2));
+  t.expect(beforeWrap > 0.03 && afterWrap < 1e-9,
+           "with no tempo, a repeating note whose note-off is lost ends where the loop wraps",
+           fmt("%.0f dBFS before, %.0f after", toDb(beforeWrap), toDb(afterWrap)));
+}
+
 static void checkLetGo(Bench& t) {
   Player live({{P::kRepeat, 2}});
   live.playing = false;
@@ -981,6 +1006,7 @@ static void pluginTests(Bench& t) {
   checkStopping(t);
   checkJumping(t);
   checkLoopWrap(t);
+  checkLoopWithoutTempo(t);
   checkLetGo(t);
   checkChaos(t);
 }

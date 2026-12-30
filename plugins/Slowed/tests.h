@@ -28,16 +28,16 @@ inline void checkPitch(Bench& t) {
 }
 
 inline void checkPresets(Bench& t) {
-  // Speed in percent, reverb and room from the website's Slowed + reverb tool.
-  static constexpr double kWebsite[5][3] = {
+  // Speed in percent, reverb and room that each preset is meant to have.
+  static constexpr double kMeant[5][3] = {
       {85, 45, 3.2}, {80, 0, 3.2}, {70, 75, 5.0}, {125, 0, 2.0}, {118, 30, 1.8}};
   bool same = true;
   for (int i = 0; i < 5; ++i) {
     const double* values = S::kPresets[i].values;
-    same &= std::abs(100 * speedOf(values[S::kAmount]) - kWebsite[i][0]) < 0.3;
-    same &= values[S::kReverb] == kWebsite[i][1] && values[S::kLength] == kWebsite[i][2];
+    same &= std::abs(100 * speedOf(values[S::kAmount]) - kMeant[i][0]) < 0.3;
+    same &= values[S::kReverb] == kMeant[i][1] && values[S::kLength] == kMeant[i][2];
   }
-  t.expect(same, "presets carry the values of the website's tool");
+  t.expect(same, "presets have the speed, reverb and length they are meant to");
 }
 
 inline void checkTempo(Bench& t) {
@@ -131,6 +131,43 @@ inline void checkCycles(Bench& t) {
 }
 
 // ---- How good it sounds, as far as numbers can say ----
+
+// Hosts may report where the song is without a usable tempo, or not at all.
+inline void checkMissingTempo(Bench& t) {
+  auto songAt = [](double tempo) {
+    return [=](double s, Moment& m) { m.transport = {0, s * tempo / 60, true}; };
+  };
+  // At 20 BPM four bars last 48 seconds, far longer than the recording.
+  const Audio low = sine(110, 47, kRate);
+  double worst = 0;
+  double highest = 0;
+  for (double wobble : {0., 100.}) {
+    const auto params =
+        bare({{S::kMode, 1}, {S::kAmount, -8}, {S::kCycle, 3}, {S::kWobble, wobble}});
+    const Audio out = perform(low, params, songAt(20));
+    worst = std::max(worst, clicks(out));
+    highest = std::max(highest, peak(out));
+  }
+  t.expect(toDb(worst / 0.5) < -50 && highest < 0.51,
+           "a cycle longer than the recording restarts without a click",
+           fmt("%.0f dB", toDb(worst / 0.5)));
+
+  const auto loop = bare({{S::kMode, 1}});
+  // Large buffers of a fast song, where each step looks furthest from what was expected.
+  const Audio slowed = perform(sine(440, 4, kRate), loop, songAt(240), 2048);
+  const double level = toneLevel(slowed[0], 440 * speedOf(-2.8), kRate, at(2.1), at(2.9)) / 0.5;
+  t.expect(std::abs(toDb(level)) < 0.2, "with no tempo the song moving on is not a jump",
+           fmt("slowed note at %+.2f dB", toDb(level)));
+
+  Audio in = fullMix(5);
+  for (auto& channel : in)
+    std::fill(channel.begin() + long(at(3)), channel.end(), 0.0);
+  const auto deep = bare({{S::kMode, 1}, {S::kAmount, -8}, {S::kCycle, 3}});
+  const Audio jumped = perform(
+      in, deep, [](double s, Moment& m) { m.transport = {0, s < 3 ? s * 2 : s * 2 - 5, true}; });
+  t.expect(toDb(peakBetween(jumped, 3.02, 5)) < -90, "but going back is",
+           fmt("%.0f dB of the old sound left", toDb(peakBetween(jumped, 3.02, 5))));
+}
 
 inline void checkRoughness(Bench& t) {
   double worst = -200;
@@ -532,6 +569,13 @@ inline void checkSilenceIsCheap(Bench& t) {
   const double quiet = quickest(silence(2, 2, kRate));
   t.expect(quiet < 1.5 * sound, "silence costs no more than sound",
            fmt("%.2f times", quiet / sound));
+
+  Audio tiny = silence(2, 2, kRate);
+  for (auto& channel : tiny)
+    std::fill(channel.begin(), channel.end(), 1e-310);
+  const double traces = quickest(tiny);
+  t.expect(traces < 1.5 * sound, "nor do numbers too small to hear",
+           fmt("%.2f times", traces / sound));
 }
 
 }  // namespace slowedtest
@@ -543,6 +587,7 @@ static void pluginTests(Bench& t) {
   checkTempo(t);
   checkSlowLoop(t);
   checkCycles(t);
+  checkMissingTempo(t);
   checkRoughness(t);
   checkAttacks(t);
   checkStereo(t);

@@ -210,13 +210,14 @@ inline Clip makeGlass() {
   static constexpr Overtone kOvertones[] = {
     {1, 1.0, 1.3, 0.0}, {2, 0.35, 2.2, 0.25}, {5, 0.30, 4.0, -0.4}, {9, 0.16, 8.0, 0.5},
     {14, 0.06, 16.0, -0.5}};
+  // clang-format on
   Clip clip(2, kSeconds);
   for (const Overtone& overtone : kOvertones) {
     const double turn = 2 * gs::kPi * overtone.number * kMiddleC * 2 / kStoredRate;
     for (int i = 0; i < clip.frames(); ++i) {
       const double t = i / kStoredRate;
-      const double level = overtone.level * std::exp(-t * overtone.fall)
-                           * fadeAtEnd(t, kSeconds, 0.6);
+      const double level =
+          overtone.level * std::exp(-t * overtone.fall) * fadeAtEnd(t, kSeconds, 0.6);
       const double v = level * std::sin(turn * i);
       const double pan = overtone.pan * std::sin(2 * gs::kPi * 0.8 * t);
       clip.channel[0][i] += float(v * (1 - pan));
@@ -234,7 +235,8 @@ inline Clip makeSquareLead() {
   double phase = 0;
   for (int i = 0; i < clip.frames(); ++i) {
     const double t = i / kStoredRate;
-    if (i % 32 == 0) filter.set(3500 + 5000 * std::exp(-t * 6), 0.8, kStoredRate);
+    if (i % 32 == 0)
+      filter.set(3500 + 5000 * std::exp(-t * 6), 0.8, kStoredRate);
     const double level = (0.8 + 0.2 * std::exp(-t * 8)) * fadeAtEnd(t, kSeconds, 0.12);
     clip.channel[0][i] = float(level * filter.tick(square.at(phase)).low);
     advance(phase, kMiddleC / kStoredRate);
@@ -253,7 +255,8 @@ inline Clip makeRiser() {
     for (int i = 0; i < clip.frames(); ++i) {
       const double t = i / kStoredRate;
       const double climb = t / kSeconds;
-      if (i % 32 == 0) band.set(250 * std::exp2(4.6 * climb), 1.6, kStoredRate);
+      if (i % 32 == 0)
+        band.set(250 * std::exp2(4.6 * climb), 1.6, kStoredRate);
       const double noise = softener.tick(band.tick(dice.next()).band).low;
       const double level = (0.25 + 0.75 * climb * climb) / std::exp2(1.6 * climb);
       channel[i] = float(noise * level * fadeAtEnd(t, kSeconds, 0.04));
@@ -278,6 +281,7 @@ inline Clip makeKick() {
 // ---- The table ----
 // The bass and the kick sound two octaves below their original key, to suit the keys that
 // GarageBand's Musical Typing starts on.
+// clang-format off
 constexpr SoundInfo kSounds[] = {
   // maker, key, cycle, search, onset, drift, fade, trim
   {makeSupersawChord, 60, 8 / kMiddleC, 0.030, 0.010, 0.045, 0.030, 0},

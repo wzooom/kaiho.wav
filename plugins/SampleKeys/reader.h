@@ -22,6 +22,7 @@ public:
     mInterpolator = &library.interpolator();
     mFramesPerSample = kStoredRate / hostRate;
     mTime = region.start;
+    mOldTime = region.start;
     mPosition = region.start;
     mOldPosition = region.start;
     mJoin = 1;
@@ -37,8 +38,6 @@ public:
   }
 
   Stereo next(const Region& region) {
-    if (!region.sameLength)
-      mTime = mPosition;
     if (mJoin >= 1)
       joinIfNeeded(region);
 
@@ -50,8 +49,20 @@ public:
       mJoin += mJoinStep;
     }
     mPosition += speed;
-    mTime += region.sameLength ? mFramesPerSample : speed;
+    const double timeStep = region.sameLength ? mFramesPerSample : speed;
+    mTime += timeStep;
+    mOldTime += timeStep;
     return out;
+  }
+
+  // How loud the stored sound is here, from 0 to 1. Time jumps where a loop goes round, so this
+  // moves from the old place to the new one at the same pace as the sound does.
+  double outline() const {
+    const double here = mSound->outline(mTime);
+    if (mJoin >= 1)
+      return here;
+    const double before = mSound->outline(mOldTime);
+    return before + gs::smoothstep(mJoin) * (here - before);
   }
 
   double time() const { return mTime; }
@@ -69,14 +80,19 @@ private:
   double speedNow() const { return mPitchRatio * mFramesPerSample; }
 
   void joinIfNeeded(const Region& region) {
+    if (!region.sameLength && mTime != mPosition) {  // Length has just been switched to Classic
+      jumpTo(mPosition, 1);
+      mTime = mPosition;
+      return;
+    }
     const SoundInfo& info = mSound->info();
     const double readWhileJoining = speedNow() / mJoinStep;
     const double timeWhileJoining =
         region.sameLength ? mFramesPerSample / mJoinStep : readWhileJoining;
     const double overlap = std::min(timeWhileJoining, 0.5 * (region.end - region.start));
     if (region.loop && mTime + overlap >= region.end) {
-      mTime = region.start;
       jumpNear(region.start);
+      mTime = region.sameLength ? region.start : mPosition;
       return;
     }
     if (region.sameLength && keepInTime(info, readWhileJoining, timeWhileJoining))
@@ -150,6 +166,7 @@ private:
   }
 
   void jumpTo(double place, double likeness) {
+    mOldTime = mTime;
     mOldPosition = mPosition;
     mOldLevel = mLevel;
     mPosition = place;
@@ -175,6 +192,7 @@ private:
   double mFramesPerSample = 1;
   double mPitchRatio = 1;
   double mTime = 0;
+  double mOldTime = 0;  // where time would be if the last join had not happened
   double mPosition = 0;
   int mLevel = 0;
   double mOldPosition = 0;

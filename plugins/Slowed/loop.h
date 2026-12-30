@@ -26,9 +26,8 @@ public:
     const bool stopped = !host.playing && mPlaying;
     const bool isMoving = hasBeat && host.beat != mHostBeat;
     bool jumped = started || stopped;
-    if (host.playing && isMoving && !started) {
-      jumped = std::abs(host.beat - mExpected) > kJump;
-    }
+    if (host.playing && isMoving && !started)
+      jumped = hasJumped(host.beat, hasTempo);
     if (stopped)
       mBeat = 0;
     if (host.playing && hasBeat && (isMoving || started)) {
@@ -53,6 +52,13 @@ public:
 private:
   static constexpr double kJump = 0.03;  // in beats: a bigger surprise than this is a jump
 
+  // With no tempo there is no telling how far it should have gone, but it can only go forwards.
+  bool hasJumped(double beat, bool hasTempo) const {
+    if (!hasTempo)
+      return beat < mHostBeat - kJump;
+    return std::abs(beat - mExpected) > kJump;
+  }
+
   double mBpm = 120;
   double mBeatsPerSample = 120.0 / 60 / 44100;
   double mBeat = 0;
@@ -74,12 +80,13 @@ public:
       frames *= 2;
     mTape.assign(size_t(2 * frames), 0.0f);
     mMask = frames - 1;
+    mFurthestBehind = double(frames) - kSpareSeconds * sampleRate;
     mReader.prepare();
     mClock.reset();
     mNow = 0;
     mFloor = 0;
     mCycle = 0;
-    mCycleNumber = 0;
+    mCycleNumber = kNoCycle;
     mHere = 0;
     mIsWaiting = true;
     mCurrent = -kBehind;
@@ -91,12 +98,12 @@ public:
   void beginBlock(const gs::Transport& host, double cycleBeats) {
     if (mClock.begin(host, mSampleRate)) {
       mFloor = mNow;
-      mIsWaiting = true;
+      mCycleNumber = kNoCycle;
     }
     while (cycleBeats * 60 / mClock.bpm() > kLongestCycle + 1e-6)
       cycleBeats *= 0.5;
     if (cycleBeats != mCycle)
-      mIsWaiting = true;
+      mCycleNumber = kNoCycle;
     mCycle = cycleBeats;
   }
 
@@ -110,11 +117,17 @@ public:
     const double beat = mClock.beat(frame);
     const double number = std::floor(beat / mCycle + 1e-7);
     mHere = beat / mCycle - number;
-    if (number != mCycleNumber)
+    // Only ever onwards: with no tempo from the host, the count can slip back a little.
+    if (number > mCycleNumber) {
       mIsWaiting = true;
-    mCycleNumber = number;
-    if (mIsWaiting && mFade >= 1)
-      restart(speed);
+      mCycleNumber = number;
+    }
+    if (mFade >= 1) {
+      if (mIsWaiting)
+        joinCycle(speed);
+      else if (double(mNow) - mCurrent > mFurthestBehind)
+        fadeTo(double(mNow) - kBehind);
+    }
 
     speed = std::min(speed, 1.0);
     listen(speed, out);
@@ -125,16 +138,25 @@ public:
 
 private:
   static constexpr double kFadeSeconds = 0.006;
+  // The slowest reader must be moved on before new sound is recorded over what it is reading.
+  // This leaves time for the fade.
+  static constexpr double kSpareSeconds = 0.1;
+  static constexpr double kNoCycle = -1e300;
   static constexpr double kBehind = Interpolator::kHalf + 1;  // what the reader needs ahead of it
 
   // Usually this is the first sample of a cycle. After a jump it can be the middle of one,
   // and then the new voice starts as far in as it would have got by now.
-  void restart(double speed) {
+  void joinCycle(double speed) {
     mIsWaiting = false;
     const double played = std::max(0.0, mHere * mCycle / mClock.beatsPerSample());
     const double start = std::max(double(mFloor), double(mNow) - played);
+    const double position = start - kBehind + (double(mNow) - start) * std::min(speed, 1.0);
+    fadeTo(std::max(position, double(mNow) - mFurthestBehind));
+  }
+
+  void fadeTo(double position) {
     mPrevious = mCurrent;
-    mCurrent = start - kBehind + (double(mNow) - start) * std::min(speed, 1.0);
+    mCurrent = position;
     mFade = 0;
   }
 
@@ -158,10 +180,11 @@ private:
   Interpolator mReader;
   std::vector<float> mTape;
   long long mMask = 0;
+  double mFurthestBehind = 0;
   long long mNow = 0;
   long long mFloor = 0;
   double mCycle = 0;
-  double mCycleNumber = 0;
+  double mCycleNumber = kNoCycle;
   double mHere = 0;
   bool mIsWaiting = true;
   double mCurrent = 0;

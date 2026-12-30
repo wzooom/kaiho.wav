@@ -1,3 +1,8 @@
 [
-  {"clip": "piano-scale", "preset": "Vocal Melody"}
+  {"clip": "piano-scale", "preset": "Vocal Melody"},
+  {"clip": "piano-scale", "preset": "Hummed Idea"},
+  {"clip": "piano-scale", "preset": "Bassline"},
+  {"clip": "piano-scale", "preset": "Lead Line"},
+  {"clip": "piano-scale", "preset": "Instant Harmony"},
+  {"clip": "piano-scale", "preset": "Tight to the Grid"}
 ]

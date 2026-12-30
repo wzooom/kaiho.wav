@@ -77,7 +77,6 @@ public:
   // Takes are kept, because hosts call this whenever they like, even as playback stops.
   void reset(double sampleRate, int) {
     mTape.setRate(sampleRate);
-    mPreview.allocate();
     mPreview.reset(sampleRate);
   }
 
@@ -107,7 +106,7 @@ public:
   // How much of the five minutes is used, while it is recording.
   double playhead() const { return mTape.fill(); }
 
-  // ---- For the window, on the main thread ----
+  // ---- For the window. Main thread only, like everything in the listener ----
 
   static catcher::Settings settingsFrom(const double* params, double beatsPerBar = 4) {
     static constexpr double kGridBeats[4] = {0, 1, 0.5, 0.25};
@@ -126,7 +125,14 @@ public:
 
   // Call many times a second. Returns true while there is more to do.
   bool work(const double* params, double beatsPerBar = 4) {
-    return mListener.work(settingsFrom(params, beatsPerBar));
+    return mListener.work(settingsFrom(params, beatsPerBar), params[kCatch] >= 0.5);
+  }
+
+  // Does all of the work that is waiting, which can take half a second after a long take. Call it
+  // before save() and midiFile(), so that they hold everything recorded so far.
+  void finish(const double* params, double beatsPerBar = 4) {
+    while (work(params, beatsPerBar)) {
+    }
   }
 
   catcher::Listener& listener() { return mListener; }

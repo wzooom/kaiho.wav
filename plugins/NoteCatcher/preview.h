@@ -2,6 +2,7 @@
 // makes room for the track so that the two together stay below full scale, and stops with the song.
 #pragma once
 #include "music.h"
+#include "tempo.h"
 #include <atomic>
 #include <memory>
 
@@ -23,20 +24,18 @@ public:
     Item items[kLines][kMaxNotes];
   };
 
-  void allocate() {
-    if (mCopies)
-      return;
-    mCopies.reset(new Copy[3]);  // the notes themselves are left untouched
+  // Allocated here, so that notes can be written before the host has said how it will play. The
+  // notes themselves are left untouched, so that a preview that is never used costs next to
+  // nothing.
+  Score() : mCopies(new Copy[3]) {
     for (int i = 0; i < 3; ++i) {
       for (int& count : mCopies[i].count)
         count = 0;
     }
   }
 
-  // Window side.
+  // Main thread only.
   void write(const std::vector<Note>& notes) {
-    if (!mCopies)
-      return;
     Copy& copy = mCopies[mWriting];
     for (int& count : copy.count)
       count = 0;
@@ -71,13 +70,13 @@ class Preview {
 public:
   static constexpr double kLoudest = -12;  // decibels, both lines together
 
-  void allocate() { mScore.allocate(); }
   Score& score() { return mScore; }
 
   void reset(double sampleRate) {
     mSampleRate = sampleRate;
     mRoomBack = 1 - std::exp(-1 / (0.3 * sampleRate));
     mTrackPeak = 0;
+    mIsFollowing = false;
     for (Voice& voice : mVoices) {
       voice = {};
       voice.level.setTime(0.008, sampleRate);
@@ -89,16 +88,18 @@ public:
 
   // Adds to the sound in `block.out`, or leaves it exactly as it is when there is nothing to play.
   void process(const gs::Block& block, bool isOn, double db) {
-    const bool isPlaying = isOn && block.transport.playing && std::isfinite(block.transport.beat);
+    const double beatsPerSample = usableTempo(block.transport.bpm) / 60 / mSampleRate;
+    const bool isPlaying = isOn && followSong(block, beatsPerSample);
+    if (!isOn)
+      mIsFollowing = false;
     if (!isPlaying && isSilent())
       return;
     const Score::Copy& copy = mScore.read();
-    const double beatsPerSample = tempo(block) / 60 / mSampleRate;
     const double volume = isPlaying ? gs::dbToGain(std::min(db, kLoudest)) : 0;
     if (isPlaying)
-      findPlace(copy, block.transport.beat);
+      findPlace(copy, mBeat);
     for (int i = 0; i < block.frames; ++i) {
-      const double beat = block.transport.beat + i * beatsPerSample;
+      const double beat = mBeat + i * beatsPerSample;
       const double y = tick(copy, beat, beatsPerSample, isPlaying, volume, peakAt(block, i));
       if (y == 0)
         continue;
@@ -111,6 +112,7 @@ private:
   static constexpr double kTiny = 1e-6;
   static constexpr double kCeiling = 0.9;
   static constexpr double kFull = 0.98;
+  static constexpr double kLongestStuck = 0.1;    // seconds
   static constexpr double kGapBeforeNext = 0.02;  // seconds, so that repeated notes are heard
 
   struct Voice {
@@ -128,9 +130,26 @@ private:
     return true;
   }
 
-  static double tempo(const gs::Block& block) {
-    const double bpm = block.transport.bpm;
-    return std::isfinite(bpm) ? std::clamp(bpm, 5.0, 999.0) : 120;
+  // Finds where this block is in the song. Returns false when the song is not moving: some hosts
+  // say they are playing while the position stands still, and then a note would never end.
+  bool followSong(const gs::Block& block, double beatsPerSample) {
+    const gs::Transport& song = block.transport;
+    if (!song.playing || !std::isfinite(song.beat)) {
+      mIsFollowing = false;
+      return false;
+    }
+    if (mIsFollowing && song.beat == mHostBeat) {
+      // Repeating a position for a block or two is common, so carry on for a moment.
+      mBeat = mNextBeat;
+      mStuckSeconds += block.frames / mSampleRate;
+    } else {
+      mBeat = song.beat;
+      mStuckSeconds = 0;
+    }
+    mIsFollowing = true;
+    mHostBeat = song.beat;
+    mNextBeat = mBeat + block.frames * beatsPerSample;
+    return mStuckSeconds < kLongestStuck;
   }
 
   static double peakAt(const gs::Block& block, int i) {
@@ -208,6 +227,10 @@ private:
   Voice mVoices[Score::kLines];
   gs::Smoother mVolume;
   double mSampleRate = 44100, mTrackPeak = 0, mRoomBack = 0;
+
+  // Where the song is, in beats.
+  bool mIsFollowing = false;
+  double mHostBeat = 0, mBeat = 0, mNextBeat = 0, mStuckSeconds = 0;
 };
 
 }  // namespace catcher

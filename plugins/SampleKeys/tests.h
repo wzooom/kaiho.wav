@@ -428,10 +428,6 @@ static void checkClicks(Bench& t) {
         const Events events = {{0, Event::On, key, 1}, {when, Event::Off, key}};
         listen(release.play(0.6, events), 0.15, "release");
       }
-      Player loop(bass(P::kLoop));
-      loop.set({{P::kLength, double(length)}, {P::kStart, 30}, {P::kEnd, 43}});
-      listen(loop.play(2, {{0, Event::On, key, 1}}), 0.02, "looping");
-
       Player stop(bass(P::kLoop));
       stop.set({{P::kLength, double(length)}});
       Audio audio = stop.play(0.3, {{0, Event::On, key, 1}});
@@ -440,8 +436,59 @@ static void checkClicks(Bench& t) {
       listen(audio, 0.15, "stopping the song");
     }
   }
-  t.expect(worst < gs::dbToGain(-60), "letting go, looping and stopping never click",
+  t.expect(worst < gs::dbToGain(-60), "letting go and stopping never click",
            fmt("%.0f dBFS above 7 kHz at most, ", toDb(worst)) + where);
+}
+
+// The start of the bass is much louder than its end, so going round is a big change in level.
+static void checkLoopClicks(Bench& t) {
+  struct Part {
+    double start, end;
+  };
+  double worst = 0;
+  std::string where;
+  for (const Part& part : {Part{30, 43}, Part{0, 50}, Part{3, 25}}) {
+    for (int length : {P::kSameLength, P::kClassic}) {
+      for (int key : {43, 48, 55, 60}) {
+        for (int notes : {1, 5}) {
+          Player loop(bass(P::kLoop));
+          loop.set({{P::kLength, double(length)}, {P::kStart, part.start}, {P::kEnd, part.end}});
+          Events events;
+          for (int i = 0; i < notes; ++i)
+            events.push_back({0, Event::On, key + 3 * i, 1});
+          const double click = peak(filtered(loop.play(3, events), 7000, true));
+          if (click <= worst)
+            continue;
+          worst = click;
+          where = fmt("%g to %g%%, key %d, %d notes, %s", part.start, part.end, key, notes,
+                      P::kLengths[length]);
+        }
+      }
+    }
+  }
+  t.expect(worst < gs::dbToGain(-60), "loops never click, for one note or a chord",
+           fmt("%.0f dBFS above 7 kHz at most, ", toDb(worst)) + where);
+}
+
+// Runs far faster than fingers or a MIDI cable can play, over a full chord. Any closer together and
+// forty bass notes starting at once are themselves a sharp sound.
+static void checkFastRunClicks(Bench& t) {
+  double worst = 0, worstGap = 0;
+  for (double milliseconds : {0.25, 0.3, 0.5, 0.7, 1.0}) {
+    Events events;
+    for (int i = 0; i < 12; ++i)
+      events.push_back({0, Event::On, 36 + i, 1});
+    for (int i = 0; i < 40; ++i)
+      events.push_back({0.3 + i * milliseconds * 0.001, Event::On, 48 + i % 24, 1});
+    Player player(bass());
+    const double click = peak(filtered(player.play(0.6, events), 7000, true));
+    if (click <= worst)
+      continue;
+    worst = click;
+    worstGap = milliseconds;
+  }
+  t.expect(worst < gs::dbToGain(-60), "nor does an impossibly fast run over a full chord",
+           fmt("%.0f dBFS above 7 kHz at most, %g ms apart", toDb(worst), worstGap));
 }
 
 static void checkRetriggerClicks(Bench& t) {
@@ -531,6 +578,64 @@ static void checkStopping(Bench& t) {
            "changing Play cannot turn a finished tap into an endless loop");
 }
 
+static void checkLostNoteOff(Bench& t) {
+  Player player({{P::kSound, samplekeys::kSquare}, {P::kPlay, P::kLoop}});
+  player.playing = false;
+  const Audio audio = player.play(34, {{0, Event::On, 60}});
+  const auto levelAt = [&](double seconds) {
+    const size_t from = size_t(seconds * 44100);
+    return rms(audio, from, from + 4410);
+  };
+  const double steady = levelAt(29.8);
+  const double fading = levelAt(31);
+  t.expect(steady > 0.02 && fading < 0.9 * steady && fading > 0.1 * steady &&
+               player.dsp.soundingNotes() == 0,
+           "a loop whose note-off is lost plays for 30 seconds, then fades gently away",
+           fmt("%.1f dB after a second of fading", toDb(fading / steady)));
+}
+
+static void checkPedal(Bench& t) {
+  constexpr int kPedal = 64;
+  bool held = true, ended = true;
+  for (int play : {P::kWhileHeld, P::kLoop}) {
+    for (double glide : {0., 100.}) {
+      const Settings settings = {{P::kPlay, double(play)}, {P::kGlide, glide}, {P::kRelease, 50}};
+      const Events tapWithPedal = {
+          {0, Event::Control, kPedal, 1}, {0.05, Event::On, 60}, {0.1, Event::Off, 60}};
+      Player player(settings);
+      player.play(0.5, tapWithPedal);
+      held &= player.dsp.soundingNotes() == 1;
+      player.play(0.2, {{0, Event::Control, kPedal, 0}});
+      ended &= player.dsp.soundingNotes() == 0;
+
+      // A key still down when the pedal comes up plays on.
+      player.play(0.3, {{0, Event::Control, kPedal, 1}, {0.05, Event::On, 60}});
+      player.play(0.3, {{0, Event::Control, kPedal, 0}});
+      held &= player.dsp.soundingNotes() == 1;
+      player.play(0.2, {{0, Event::Off, 60}});
+      ended &= player.dsp.soundingNotes() == 0;
+
+      // The pedal-up is lost, even for a note tapped before the song began.
+      for (bool jumps : {false, true}) {
+        Player song(settings);
+        song.playing = false;
+        song.play(0.3, tapWithPedal);
+        song.playing = true;
+        song.play(0.2);
+        held &= song.dsp.soundingNotes() == 1;
+        song.playing = jumps;
+        song.beat = jumps ? 64 : song.beat;
+        song.play(0.3);
+        ended &= song.dsp.soundingNotes() == 0;
+        song.play(0.3, {{0, Event::On, 60}, {0.05, Event::Off, 60}});
+        ended &= song.dsp.soundingNotes() == 0;
+      }
+    }
+  }
+  t.expect(held, "the sustain pedal holds notes after their keys are let go");
+  t.expect(ended, "until it comes up, or the song stops or jumps");
+}
+
 // Plays one buffer that the host wraps in the middle: the notes of the new pass come before the
 // plugin is told that the song has moved.
 static void checkLoopWrap(Bench& t) {
@@ -585,6 +690,8 @@ static void checkLiveKeys(Bench& t) {
 static Events randomEvents(Dice& dice) {
   Events events;
   for (int k = dice.below(12); k > 0; --k) {
+    if (dice.below(20) == 0)
+      events.push_back({dice.below(100) * 0.001, Event::Control, 64, double(dice.below(2))});
     const int kind = dice.below(10);
     const Event::Type type = kind < 6 ? Event::On : kind < 9 ? Event::Off : Event::Bend;
     const double value = type == Event::Bend ? dice.below(3) - 1.0 : dice.below(101) / 100.0;
@@ -616,7 +723,7 @@ static void checkChaos(Bench& t) {
       top = std::max(top, peak(audio));
       ok &= finite(audio);
     }
-    Events letGo;
+    Events letGo = {{0, Event::Control, 64, 0}};
     for (int key = 0; key < 128; ++key)
       letGo.push_back({0, Event::Off, key});
     player.knobs[P::kPlay] = P::kLoop;  // the setting most likely to hang on
@@ -658,9 +765,13 @@ static void pluginTests(Bench& t) {
   checkManyKeys(t);
   checkFullVolume(t);
   checkClicks(t);
+  checkLoopClicks(t);
   checkRetriggerClicks(t);
+  checkFastRunClicks(t);
   checkSmoothKnobs(t);
   checkStopping(t);
+  checkLostNoteOff(t);
+  checkPedal(t);
   checkLoopWrap(t);
   checkTempos(t);
   checkLiveKeys(t);

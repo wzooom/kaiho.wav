@@ -39,7 +39,7 @@ public:
       gs::Param::knob("Output", -3, -24, 0, "dB", "The overall volume."),
   };
 
-  // Speed, reverb and room are the ones on the website's Slowed + reverb tool.
+  // The first five are 85, 80, 70, 125 and 118% of normal speed.
   // clang-format off
   static constexpr gs::Preset<kNumParams> kPresets[] = {
     //                     mode       amount  rev  len  dark wob cyc  mix  out
@@ -144,7 +144,12 @@ private:
     return t;
   }
 
-  static double clean(double x) { return std::isfinite(x) ? std::clamp(x, -8.0, 8.0) : 0.0; }
+  // Numbers too small to hear can be very slow to work with, so they count as silence.
+  static double clean(double x) {
+    if (!std::isfinite(x) || std::abs(x) < 1e-15)
+      return 0;
+    return std::clamp(x, -8.0, 8.0);
+  }
 
   static void glide(double& value, double target, double rate) {
     value += rate * (target - value);

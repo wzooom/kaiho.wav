@@ -4,7 +4,7 @@
 // There are two reels, so that the last full pass of a cycle is safe while the next one is
 // recorded. The sound side only ever writes to the reel that is not being shown.
 #pragma once
-#include "gs.h"
+#include "tempo.h"
 #include <atomic>
 #include <memory>
 
@@ -161,7 +161,7 @@ public:
 
   // Real time. Copies the sound, and works out where takes begin and end.
   void record(const gs::Block& block, bool isCatching) {
-    if (!isCatching) {
+    if (!isCatching || isHeld()) {
       closeRun();
       return;
     }
@@ -185,6 +185,10 @@ public:
     mFilter.dropTraces();
     finishBlock(place, block.frames);
   }
+
+  // Stops new takes from being recorded until it is released. Main thread only.
+  void hold(bool isHeld) { mIsHeld.store(isHeld, std::memory_order_relaxed); }
+  bool isHeld() const { return mIsHeld.load(std::memory_order_relaxed); }
 
   // How much of the longest take is used, or below 0 when nothing is being recorded.
   double fill() const { return mFill.load(std::memory_order_relaxed); }
@@ -242,7 +246,7 @@ private:
   Place follow(const gs::Block& block) {
     const gs::Transport& song = block.transport;
     Place place;
-    place.bpm = std::isfinite(song.bpm) ? std::clamp(song.bpm, 5.0, 999.0) : 120;
+    place.bpm = usableTempo(song.bpm);
     place.beat = std::isfinite(song.beat) ? song.beat : mLastBeat;
     place.beatsPerSample = place.bpm / 60 / mSampleRate;
 
@@ -382,6 +386,7 @@ private:
   Reel mReels[2];
   std::atomic<int> mShown{-1};
   std::atomic<double> mFill{-1};
+  std::atomic<bool> mIsHeld{false};
   int mWriting = 0;
 
   double mSampleRate = 0, mRate = 11025;

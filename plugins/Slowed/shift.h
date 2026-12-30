@@ -13,7 +13,8 @@ namespace slowed {
 
 class PitchShifter {
 public:
-  static constexpr double kLowestRatio = 0.6;
+  static constexpr double kLowestRatio = 0.6;    // sets the delay
+  static constexpr double kLowestInUse = 0.615;  // eight semitones down, with full Wobble
 
   // Raising the pitch slides loud middle notes up to where ears are most sensitive. When that
   // happens the treble is turned down until this range holds no more than it did going in.
@@ -33,12 +34,15 @@ public:
     mFourier.resize(length);
     mReader.prepare();
     mDelay = int(mAhead + (mAhead + Interpolator::kHalf + 2) / kLowestRatio) + 1;
+    const double wait = mAhead + Interpolator::kHalf + 1;
+    mStepGap = std::max(1, int(wait / kLowestRatio - wait / kLowestInUse) - 2);
     allocate();
     makeWindows();
     mSampleRate = sampleRate;
     mSoftness = 1;
     mNow = 0;
     mFrame = 0;
+    mStep = 0;
     mRead = -double(mAhead + Interpolator::kHalf + 1);
   }
 
@@ -49,14 +53,14 @@ public:
     slot[0] = in[0];
     slot[1] = in[1];
     ++mNow;
-    while (mRead + Interpolator::kHalf + 1 >= double(mFrame * mHop - mAhead))
-      addFrame(ratio);
+    workAhead(ratio);
     mReader.read(mLaid.data(), mLaidMask, mRead, out);
     mRead += ratio;
   }
 
 private:
   static constexpr int kOverlap = 4;
+  static constexpr int kSteps = 3;
   // Chosen by measuring: a longer window or more overlap hardly helps, and a longer look
   // ahead costs delay.
   static constexpr double kWindowSeconds = 0.085;
@@ -99,15 +103,39 @@ private:
     }
   }
 
-  void addFrame(double ratio) {
+  // Each frame needs three transforms. They are done a little apart, so that small buffers do
+  // not have to fit all of the work into one. The gap uses time the delay already allows for.
+  void workAhead(double ratio) {
+    double samplesLeft = samplesUntilNeeded(ratio);
+    while (samplesLeft <= (kSteps - 1 - mStep) * mStepGap) {
+      doStep(ratio, samplesLeft);
+      samplesLeft = samplesUntilNeeded(ratio);
+    }
+  }
+
+  double samplesUntilNeeded(double ratio) const {
+    return (double(mFrame * mHop - mAhead) - mRead - Interpolator::kHalf - 1) / ratio;
+  }
+
+  void doStep(double ratio, double samplesLeft) {
+    if (mStep == 0) {
+      mCentre = centreOfFrame(ratio, samplesLeft);
+      listen(mCentre - mHop, mOlder);
+    } else if (mStep == 1) {
+      listen(mCentre, mNewer);
+      lineUp();
+    } else {
+      shapeTreble(ratio);
+      layDown();
+      ++mFrame;
+    }
+    mStep = (mStep + 1) % kSteps;
+  }
+
+  long long centreOfFrame(double ratio, double samplesLeft) const {
     const double untilHeard = (mAhead + Interpolator::kHalf + 1) / ratio;
-    const long long centre = mNow - 1 + (long long)(std::floor(untilHeard + 0.5)) - mDelay;
-    listen(centre, mNewer);
-    listen(centre - mHop, mOlder);
-    lineUp();
-    shapeTreble(ratio);
-    layDown();
-    ++mFrame;
+    const double whenNeeded = std::ceil(std::max(0.0, samplesLeft) - 1e-6);
+    return mNow - 1 + (long long)(whenNeeded + std::floor(untilHeard + 0.5)) - mDelay;
   }
 
   // Left and right travel as the two halves of one complex signal, which saves a transform.
@@ -236,6 +264,9 @@ private:
   int mLength = 0;
   int mBins = 0;
   int mDelay = 0;
+  int mStepGap = 1;
+  int mStep = 0;
+  long long mCentre = 0;
   Fourier mFourier;
   Interpolator mReader;
   std::vector<double> mHeard;
