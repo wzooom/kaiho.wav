@@ -17,6 +17,7 @@ pass. If a check seems wrong for your plugin, stop and report why.
 |---|---|
 | `plugin.json` | Name, four-character `id` (unique, at least one capital), `type` (`effect` or `instrument`), `version`, `accent` colour, `tagline`, `description` |
 | `dsp.h` | The sound: one class, with `using PluginDSP = YourClass;` at the end. Knobs and presets are tables in it. The contract is at the bottom of `core/gs.h` |
+| Other headers | Optional. Split `dsp.h` when it covers more than one subject, as Dotto does with `KickBus.h` |
 | `tests.h` | `pluginTests(Bench&)`: proof that it does its job. `pluginDemos(Bench&)`: may be empty |
 | `demos.json` | Six to eight demos to listen to. The format is at the top of `tools/demos.py` |
 | `CHANGELOG.md` | What changed in each version, for musicians |
@@ -47,6 +48,11 @@ matches. If your plugin builds chords or notes from a key press, add `lastChord(
 - Use anti-aliased oscillators, and scale level by the number of voices.
 - Aim for under 3% of one core. The check fails at 10%.
 
+## Readable code
+
+Follow [docs/code-style.md](docs/code-style.md), and run `tools/lint.sh --fix` before you finish. `plugins/Dotto/` is a good
+example. Code that works but can't be read isn't done.
+
 ## Knobs, presets and words
 
 - Six to twelve controls. Defaults must sound good straight away.
@@ -57,6 +63,6 @@ matches. If your plugin builds chords or notes from a key press, add `lastChord(
 
 ## Done means
 
-Every check passes, there is a demo a visitor can try, `make web` matches, your own tests would fail if the plugin's main job broke, the demos render
+Every check and `tools/lint.sh` pass, a fresh agent has reviewed it with [docs/code-review.md](docs/code-review.md), there is a demo a visitor can try, `make web` matches, your own tests would fail if the plugin's main job broke, the demos render
 with nothing marked TOO LOUD, and you have reported anything you are unsure of. You cannot hear
 the result, so say what you measured, not that it sounds good.

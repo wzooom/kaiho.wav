@@ -44,7 +44,10 @@ If the fixes are more than small ones, get them reviewed too.
 
 End the commit message, or the merge commit of a pull request, with a line naming who reviewed it:
 
-    Reviewed-by: code-reviewer agent
+    Reviewed-by: Claude (code-reviewer agent)
+
+It goes in the last paragraph, with any `Co-Authored-By:` lines and no blank line between them. Website
+changes without it are kept off the live site.
 
 In a pull request, also say what the reviewer checked and what was fixed. Never add the line without
 a review. If a review finds something that is left as it is, say so and why.
