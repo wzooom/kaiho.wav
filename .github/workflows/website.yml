@@ -1,0 +1,28 @@
+name: Website
+on:
+  push:
+    branches: [main]
+    paths: ["website/**", ".github/workflows/website.yml"]
+  workflow_dispatch:
+concurrency: { group: website, cancel-in-progress: true }
+permissions: { contents: write }   # to move the live branch, which Cloudflare Pages watches
+jobs:
+  test:
+    name: Build, check, then mark as live
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: python3 build.py . public
+        working-directory: website
+      - run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+        working-directory: website
+      - name: Check it in a browser
+        working-directory: website
+        run: |
+          python3 -m http.server 8080 -d public &
+          sleep 1
+          node test.cjs http://localhost:8080/
+      - name: Mark as live
+        run: git push origin HEAD:refs/heads/live

@@ -2,7 +2,7 @@ name: Build and test
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "clips/**"]
+    paths-ignore: ["**.md", "clips/**", "website/**", ".github/workflows/website.yml"]
   workflow_dispatch:
 concurrency: { group: build, cancel-in-progress: true }   # never pay for two Mac builds at once
 permissions: { contents: read }
