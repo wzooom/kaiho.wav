@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths-ignore: ["**.md", "clips/**", "website/**", ".github/workflows/website.yml"]
   workflow_dispatch:
-concurrency: { group: build, cancel-in-progress: true }   # never pay for two Mac builds at once
+concurrency: { group: build, cancel-in-progress: false }   # a new push waits its turn, so it never throws away a Mac build already in line
 permissions: { contents: read }
 jobs:
   sound:
@@ -24,9 +24,9 @@ jobs:
         with: { name: web, path: out/web, retention-days: 7 }
   mac:
     name: Audio Units
-    needs: sound          # Mac minutes cost ten times as much, so only spend them on code that passes
+    needs: sound          # Mac machines can take a while to get, so only use one on code that passes
     runs-on: macos-26
-    timeout-minutes: 25   # a stuck build cannot eat the free allowance
+    timeout-minutes: 25   # stop a stuck build
     steps:
       - uses: actions/checkout@v4
       - run: tools/bootstrap.sh
