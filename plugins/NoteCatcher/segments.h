@@ -82,8 +82,11 @@ private:
   void measure(const std::vector<Frame>& frames) {
     for (; mMeasured < int(frames.size()); ++mMeasured) {
       mLoudest = std::max(mLoudest, frames[mMeasured].db());
-      mAllPitches.add(frames, mMeasured, mMeasured + 1);
-      mSteadyPitches.add(frames, mMeasured + 1 - kVibratoCycle, mMeasured + 1);
+      constexpr int kMoment = 5;       // frames
+      constexpr double kSlowly = 0.6;  // semitones, which leaves out slides
+      constexpr double kWidestVibrato = 2.5;
+      mAllPitches.add(frames, mMeasured + 1 - kMoment, mMeasured + 1, kSlowly);
+      mSteadyPitches.add(frames, mMeasured + 1 - kVibratoCycle, mMeasured + 1, kWidestVibrato);
     }
   }
 
@@ -92,28 +95,33 @@ private:
     double x = 0, y = 0;
     int count = 0;
 
-    // Averages the frames first. Left out if any are unclear, or if they are not all one note.
-    void add(const std::vector<Frame>& frames, int from, int to) {
+    // Counts the middle pitch of these frames, which is hardly moved by a slide at one end. Left
+    // out if any are unclear, or if they range too far to be one note.
+    void add(const std::vector<Frame>& frames, int from, int to, double widest) {
       if (from < 0)
         return;
-      double sum = 0;
-      double lowest = 1e9;
-      double highest = 0;
-      for (int f = from; f < to; ++f) {
-        if (!frames[f].hasPitch() || frames[f].clarity < 217)
+      std::uint16_t pitches[kVibratoCycle];
+      const int size = to - from;
+      for (int i = 0; i < size; ++i) {
+        const Frame& frame = frames[from + i];
+        if (!frame.hasPitch() || frame.clarity < 217)
           return;
-        sum += frames[f].note();
-        lowest = std::min(lowest, frames[f].note());
-        highest = std::max(highest, frames[f].note());
+        pitches[i] = frame.pitch;
       }
-      if (highest - lowest > 2.5)
+      const auto range = std::minmax_element(pitches, pitches + size);
+      if (*range.second - *range.first > widest * 256)
         return;
-      const double turn = 2 * gs::kPi * sum / (to - from);
+      std::nth_element(pitches, pitches + size / 2, pitches + size);
+      const double turn = 2 * gs::kPi * pitches[size / 2] / 256.0;
       x += std::cos(turn);
       y += std::sin(turn);
       ++count;
     }
-    double value() const { return std::atan2(y, x) / (2 * gs::kPi); }
+    // Few people are half a semitone out, so when the notes disagree, being in tune wins.
+    double value() const {
+      constexpr double kTrustInTune = 0.6;
+      return std::atan2(y, x + kTrustInTune * count) / (2 * gs::kPi);
+    }
   };
 
   // Singers and old samples are often a little sharp or flat from start to finish. Averaging over
@@ -221,6 +229,8 @@ private:
       from = segments.back().from;
       segments.pop_back();
     }
+    if (!segments.empty() && isJoined(frames, segments.back().to, from))
+      from = segments.back().to;
     int start = from;
     bool followsOn = !segments.empty() && segments.back().to == from;
     for (int f = from + kShortest; f < to - 2; ++f) {
@@ -231,6 +241,21 @@ private:
       followsOn = false;
     }
     segments.push_back(describe(frames, note, start, to, followsOn));
+  }
+
+  // A fast slide is hard to hear a pitch in, so there can be a few unclear frames in the middle of
+  // a sound that never stopped.
+  bool isJoined(const std::vector<Frame>& frames, int from, int to) const {
+    constexpr int kLongest = 6;        // frames
+    constexpr int kFairlyClear = 160;  // out of 255, which no hiss or breath reaches
+    if (to - from > kLongest || from < 1)
+      return false;
+    const double level = std::min(frames[from - 1].db(), frames[to].db());
+    for (int f = from; f < to; ++f) {
+      if (frames[f].clarity < kFairlyClear || frames[f].db() < level - kAttack)
+        return false;
+    }
+    return true;
   }
 
   // A note that starts slowly keeps rising for a while, which is not the same as a second attack.
@@ -270,12 +295,9 @@ private:
     segment.to = to;
     segment.followsOn = followsOn;
     double loudest = -120;
-    std::vector<double> pitches;
-    for (int f = from; f < to; ++f) {
+    for (int f = from; f < to; ++f)
       loudest = std::max(loudest, frames[f].db());
-      if (isClear(frames[f]))
-        pitches.push_back(frames[f].note());
-    }
+    std::vector<double> pitches = clearPitches(segment, frames);
     segment.db = loudest - mLoudest;
     std::sort(pitches.begin(), pitches.end());
     const double middle = pitches.empty() ? note : pitches[pitches.size() / 2] - mTuning;
@@ -283,15 +305,34 @@ private:
     return segment;
   }
 
-  // A slow slide passes through the notes in between without resting on any of them. The slide
-  // belongs to the note it arrives at, which starts where the pitch leaves the one before.
+  // A slide passes through the notes in between without resting on any of them. One that leads up
+  // to a note is the start of that note, whether it comes after a gap or straight from another
+  // note. One that ends in silence is the end of the note it fell away from.
   void absorbSlides(std::vector<Segment>& segments, const std::vector<Frame>& frames) const {
     std::vector<Segment> kept;
+    int slideStart = -1;
+    bool slideFollowsOn = false;
+    bool isNewSound = true;
     for (size_t i = 0; i < segments.size(); ++i) {
       Segment note = segments[i];
-      const bool leadsOn = i + 1 < segments.size() && segments[i + 1].followsOn;
-      if (note.followsOn && leadsOn && isPassing(note, frames)) {
-        segments[i + 1].from = note.from;
+      const bool wasSliding = slideStart >= 0;
+      const bool comesFromNote = i > 0 && doesLeadOn(segments[i - 1], note, frames);
+      isNewSound = !comesFromNote || (wasSliding && isNewSound);
+      const bool leadsOn = i + 1 < segments.size() && doesLeadOn(note, segments[i + 1], frames);
+      if (leadsOn && isPassing(note, segments[i + 1].note > note.note, isNewSound, frames)) {
+        if (!wasSliding) {
+          slideStart = note.from;
+          slideFollowsOn = note.followsOn;
+        }
+        continue;
+      }
+      if (wasSliding) {
+        note.from = slideStart;
+        note.followsOn = slideFollowsOn;
+        slideStart = -1;
+      } else if (!leadsOn && comesFromNote && !kept.empty() &&
+                 isPassing(note, note.note > kept.back().note, isNewSound, frames)) {
+        kept.back().to = note.to;
         continue;
       }
       if (note.followsOn && !kept.empty())
@@ -301,19 +342,71 @@ private:
     segments = kept;
   }
 
-  bool isPassing(const Segment& note, const std::vector<Frame>& frames) const {
-    constexpr int kLongest = 25;  // frames
-    constexpr int kRest = 4;
-    if (note.to - note.from > kLongest)
+  // Not if it died away first, even for a moment: then it was a note, and the next is a new one.
+  bool doesLeadOn(const Segment& note, const Segment& next,
+                  const std::vector<Frame>& frames) const {
+    if (!next.followsOn)
       return false;
-    int restingFor = 0;
-    for (int f = note.from; f + 2 < note.to; ++f) {
-      const bool isResting = std::abs(frames[f + 2].note() - frames[f].note()) < 0.15;
-      restingFor = isResting ? restingFor + 1 : 0;
-      if (restingFor >= kRest)
-        return false;
+    int peak = note.from;
+    for (int f = note.from; f < note.to; ++f) {
+      if (frames[f].level > frames[peak].level)
+        peak = f;
     }
-    return true;
+    const int end = std::min(next.to, next.from + kEdgeReach);
+    const int dip = quietest(frames, peak, end);
+    const double quieterSide = std::min(frames[peak].db(), loudestNear(frames, dip, end));
+    return frames[dip].db() > quieterSide - kEdge;
+  }
+
+  // Whether this is a slide on the way to another pitch, and not a quick note of its own.
+  bool isPassing(const Segment& note, bool goesUp, bool isNewSound,
+                 const std::vector<Frame>& frames) const {
+    constexpr int kLongest = 25;     // frames
+    constexpr int kTooShort = 6;     // to be a note
+    constexpr double kTravel = 0.5;  // semitones
+    constexpr double kLeastTravel = 0.1;
+    const std::vector<double> pitches = clearPitches(note, frames);
+    const int length = int(pitches.size());
+    if (length == 0 || length > kLongest)
+      return false;
+    const double travel = pitches.back() - pitches.front();
+    if ((goesUp ? travel : -travel) < (length < kTooShort ? kLeastTravel : kTravel))
+      return false;
+
+    // Even a quick note stays on its pitch for most of its length. Vibrato can hold a slide still
+    // for a moment, but it can also keep a short note from ever being still. Slides are likelier
+    // where a sound begins than in the middle of one.
+    constexpr int kRest = 5;
+    constexpr int kQuick = 15;
+    const int rest = longestRest(pitches);
+    return rest < kRest || (isNewSound && length <= kQuick && rest < 0.6 * length);
+  }
+
+  std::vector<double> clearPitches(const Segment& note, const std::vector<Frame>& frames) const {
+    std::vector<double> pitches;
+    for (int f = note.from; f < note.to; ++f) {
+      if (isClear(frames[f]))
+        pitches.push_back(frames[f].note());
+    }
+    return pitches;
+  }
+
+  // The most in a row that stay on one pitch.
+  static int longestRest(const std::vector<double>& pitches) {
+    constexpr double kSteady = 0.25;  // semitones
+    int longest = 0;
+    for (size_t from = 0; from < pitches.size(); ++from) {
+      double lowest = pitches[from];
+      double highest = pitches[from];
+      for (size_t i = from; i < pitches.size(); ++i) {
+        lowest = std::min(lowest, pitches[i]);
+        highest = std::max(highest, pitches[i]);
+        if (highest - lowest >= kSteady)
+          break;
+        longest = std::max(longest, int(i + 1 - from));
+      }
+    }
+    return longest;
   }
 
   void startAtSlide(Segment& before, Segment& note, const std::vector<Frame>& frames) const {

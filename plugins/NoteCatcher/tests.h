@@ -18,6 +18,8 @@ struct Player {
   double level = 0.2;
   double vibrato = 0;  // semitones each side
   double slide = 0;    // seconds taken to reach a note from the one before
+  double glide = 0;    // the same, but quick at first and then slower, as voices do: seconds
+                       // until about a third of the way is left
   double tuning = 0;   // semitones
   double wander = 0;   // semitones that each note misses by, up and down in turn
   double bpm = 120;
@@ -62,6 +64,8 @@ static void playNote(Audio& audio, const Player& player, const Note& note, int p
     double pitch = note.note + player.tuning;
     if (previous && t < player.slide)
       pitch += (previous - note.note) * (1 - t / player.slide);
+    if (previous && player.glide > 0)
+      pitch += (previous - note.note) * std::exp(-t / player.glide);
     pitch += player.vibrato * std::sin(2 * gs::kPi * 5.5 * t);
     phase += 440 * std::exp2((pitch - 69) / 12) / player.sampleRate;
     double y = 0;
@@ -304,6 +308,7 @@ static Audio render(const Player& player, const std::vector<Note>& tune, double 
 }
 
 struct Totals {
+  double shortest = 80;  // the Shortest note setting
   Marks marks;
   double leastClear = 1;
   bool isGood = true;
@@ -311,6 +316,7 @@ struct Totals {
   void add(const Player& player, const std::vector<Note>& tune, double noiseLevel = 0,
            double allowedMs = 30) {
     Scenario scenario(player);
+    scenario.params[NC::kShortest] = shortest;
     const auto& caught = scenario.hear(render(player, tune, noiseLevel));
     const Marks one = compare(caught.notes, tune, player.bpm);
     marks.right += one.right;
@@ -483,6 +489,111 @@ static void testPlayingStyles(Bench& t) {
   }
   t.expect(slides.isGood, "slides of 50 to 200 ms, starting somewhere in the slide",
            slides.detail());
+}
+
+// Voices rarely land on a note. They start on the last one and slide.
+static const std::vector<int> kSteps = {57, 60, 64, 62, 60, 57, 60, 62, 64, 67, 64, 60};
+static const std::vector<int> kLeaps = {69, 72, 76, 64, 72, 69, 67, 74, 76, 74, 71, 67};
+
+static void testSlidingIn(Bench& t) {
+  Totals glides, slides;
+  for (Sound sound : kSounds) {
+    for (double every : {0.4, 0.5, 1.0}) {
+      for (double gap : {0.06, 0.12}) {
+        for (double vibrato : {0.0, 0.2}) {
+          Player player = playerAtBar9(sound);
+          player.vibrato = vibrato;
+          for (double seconds : {0.02, 0.035}) {
+            player.glide = seconds;
+            glides.add(player, tuneOf(kSteps, 33, every, every - gap), 0, 25);
+            // In a shorter note, an octave takes too much of it to say where it was going.
+            if (every >= 0.5)
+              glides.add(player, tuneOf(kLeaps, 33, every, every - gap), 0, 25);
+          }
+          player.glide = 0;
+          player.slide = 0.05;
+          slides.add(player, tuneOf(kLeaps, 33, every, every - gap), 0, 25);
+          // An octave in 100 ms is too fast to hear a pitch in, so only the steps are this slow.
+          player.slide = 0.1;
+          slides.add(player, tuneOf(kSteps, 33, every, every - gap), 0, 25);
+        }
+      }
+    }
+  }
+  for (Sound sound : kSounds) {
+    // About 200 ms to settle, with vibrato that holds it still for a moment on the way.
+    Player slow = playerAtBar9(sound);
+    slow.glide = 0.07;
+    slow.vibrato = 0.1;
+    glides.add(slow, tuneOf(kSteps, 33, 1, 0.92), 0, 25);
+  }
+  t.expect(glides.isGood, "a note that slides in after a gap starts where its sound does",
+           glides.detail());
+  t.expect(slides.isGood, "and so does one with a steady slide of 50 or 100 ms", slides.detail());
+
+  // Late by just over half of what would put them on the next sixteenth.
+  Player player = playerAtBar9(kVoice);
+  player.glide = 0.035;
+  const auto onTheBeat = tuneOf(kSteps, 33, 0.75, 0.6);
+  auto late = onTheBeat;
+  for (Note& note : late)
+    note.beat += 0.07;
+  Scenario scenario(player);
+  scenario.hear(render(player, late));
+  const Marks marks = compare(scenario.set(NC::kGrid, 3).notes, onTheBeat, 120);
+  t.expect(isRight(marks, 1), "Snap to grid puts sliding notes on the right sixteenth",
+           describe(marks));
+}
+
+static void testNotSlides(Bench& t) {
+  // After each gap, a real quick note on the way to a longer one.
+  const int quickOnes[] = {60, 64, 65, 69, 67, 62};
+  const int longOnes[] = {62, 65, 60, 67, 71, 60};
+  Totals quick, legato;
+  Marks falls;
+  quick.shortest = 30;
+  for (Sound sound : kSounds) {
+    for (double length : {0.14, 0.18, 0.24, 0.3}) {
+      std::vector<Note> tune;
+      for (int i = 0; i < 6; ++i) {
+        const double beat = 33 + i * 1.5;
+        tune.push_back({beat, length, quickOnes[i], 0.8});
+        tune.push_back({beat + length, 1.1, longOnes[i], 0.8});
+      }
+      Player player = playerAtBar9(sound);
+      quick.add(player, tune);
+      player.vibrato = 0.3;
+      quick.add(player, tune);
+      legato.add(player, tuneOf(kSteps, 33, 2 * length, 2 * length));
+    }
+    Player wide = playerAtBar9(sound);
+    wide.vibrato = 0.5;
+    legato.add(wide, tuneOf(kSteps, 33, 0.3, 0.3), 0, 45);
+    legato.add(wide, tuneOf(kSteps, 33, 0.4, 0.4), 0, 45);
+  }
+  t.expect(quick.isGood, "a real note of 70 to 150 ms before a longer one is not a slide",
+           quick.detail());
+  t.expect(legato.isGood, "nor are quick joined notes with vibrato", legato.detail());
+
+  // The player slides down three semitones in 100 ms at the end of every note.
+  for (Sound sound : {kHum, kReed}) {
+    Player player = playerAtBar9(sound);
+    player.slide = 0.1;
+    std::vector<Note> played, wanted;
+    for (int i = 0; i < 6; ++i) {
+      const Note note = {33 + i * 2.0, 1, kSteps[i], 0.8};
+      wanted.push_back(note);
+      played.push_back(note);
+      played.push_back({note.beat + 1, 0.2, note.note - 3, 0.8});
+    }
+    Scenario scenario(player);
+    const Marks marks = compare(scenario.hear(render(player, played)).notes, wanted, 120);
+    falls.right += marks.right;
+    falls.wanted += marks.wanted;
+    falls.extra += marks.extra;
+    falls.latest = std::max(falls.latest, marks.latest);
+  }
+  t.expect(isRight(falls), "falling off the end of a note adds no note", describe(falls));
 }
 
 static void testRange(Bench& t) {
@@ -1253,6 +1364,8 @@ static void pluginTests(Bench& t) {
   testCutOutNotes(t);
   testRatesAndTempos(t);
   testPlayingStyles(t);
+  testSlidingIn(t);
+  testNotSlides(t);
   testRange(t);
   testUnclearSounds(t);
   testKeyControls(t);
