@@ -188,6 +188,7 @@ footer p{margin-right:auto;align-self:center}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::after{transition:none!important}}
 </style>
 <link rel="stylesheet" href="picker.css">
+<link rel="stylesheet" href="cursor.css">
 </head>
 <body>
 <header class="hero" id="top">
@@ -255,6 +256,7 @@ footer p{margin-right:auto;align-self:center}
 <script src="downloads.js"></script>
 <script src="pkg.js"></script>
 <script src="picker.js"></script>
+<script src="cursor.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i), root=document.body, calm=matchMedia('(prefers-reduced-motion:reduce)');
@@ -374,7 +376,7 @@ $('tabs').innerHTML=DEMOS.map((p,i)=>`<button data-p="${i}">${esc(p.name)}</butt
 const what=d=>d.about?`${d.about}, on ${d.title}`:d.title;
 $('list').innerHTML=DEMOS.map((p,i)=>`<article class="plug"><div><p class="state">Version ${esc(p.version)}, not out yet</p><h3>${esc(p.name)}</h3><p>${esc(p.description)}</p><button data-try="${i}">${p.type==='instrument'?'Play it yourself':'Hear '+esc(p.name)}</button><button class="add" data-add="${i}" aria-pressed="false">Add to download</button></div><div class="wave"><canvas${p.demos[0].off?'':` role="img" aria-label="${esc(p.name)} waveform"`}></canvas>${p.demos[0].off?`<input type="range" id="cmp${i}" min="0" max="100" value="50" aria-label="${esc(p.name)}: compare without and with the effect"><span>Without</span><span>With ${esc(p.name)}</span>`:`<span>${esc(p.demos[0].title)}, played through ${esc(p.name)}</span>`}</div><div class="presets"><b>Presets</b>${p.demos.map((d,k)=>p.demos.findIndex(e=>e.preset===d.preset)===k?`<button data-try="${i}" data-d="${k}">${esc(d.preset)}</button>`:'').join('')}</div><details><summary>What's new in ${esc(p.version)}</summary><dl>${LOG.map(l=>`<dt>${l[0]}</dt><dd>${l[1]}</dd>`).join('')}</dl></details></article>`).join('');
 $('songs').innerHTML=[...new Set(DEMOS.flatMap(p=>p.demos).filter(d=>d.url).map(credit))].map(c=>`<li>${c}</li>`).join('');
-function paint(){const c=PAL[C],s=(k,v)=>document.documentElement.style.setProperty(k,v);(lit()?c.on:c.off).forEach((v,i)=>root.style.setProperty('--g'+i,v));s('--ink',c.ink);s('--deep',c.deep);s('--v0',c.viv[0]);s('--v1',c.viv[1]);s('--tint',c.off[1]);if(R)tint();waves()}
+function paint(){const c=PAL[C],s=(k,v)=>document.documentElement.style.setProperty(k,v);(lit()?c.on:c.off).forEach((v,i)=>root.style.setProperty('--g'+i,v));s('--ink',c.ink);s('--deep',c.deep);s('--v0',c.viv[0]);s('--v1',c.viv[1]);s('--tint',c.off[1]);updateCursors(c.ink,lit()?c.viv[0]:'#fff');if(R)tint();waves()}
 function ui(){
  const P=DEMOS[S.p],d=demo();paint();
  document.querySelectorAll('[data-p]').forEach((b,i)=>b.setAttribute('aria-pressed',i===S.p));

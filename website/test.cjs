@@ -36,10 +36,24 @@ const want = (ok, what) => { console.log(ok ? 'ok   ' : 'FAIL ', what); if (!ok)
       const missing = await p.evaluate(async f => (await Promise.all(f.map(async x => (await fetch(x)).ok ? '' : x))).filter(Boolean), files);
       want(!missing.length, `${files.length} sound files load ${missing}`);
       want((await loud(p, 500)).peak === 0, 'silent until asked');
+      const cursorOn = selector => p.$eval(selector, element => getComputedStyle(element).cursor);
+      const checkCursors = async where => {
+        const missing = await p.$$eval('body, .hero, a, button, input, label, select, summary', elements => elements
+          .filter(element => !getComputedStyle(element).cursor.includes('url('))
+          .map(element => element.outerHTML.slice(0, 80)));
+        want(!missing.length, `every control has a pixel cursor ${where} ${missing}`);
+      };
+      await checkCursors('on an effect');
+      for (const [selector, ending] of Object.entries({ body: '0 0, default', '.hero': '15 15, grab', '#play': '15 15, pointer', '#vol': '15 15, ew-resize', '#pick0': '0 0, default' })) {
+        want((await cursorOn(selector)).endsWith(ending), `the cursor on ${selector} points from the right spot`);
+      }
+      const cursorWhileOff = await cursorOn('body');
+      await p.click('#fx'); want(await cursorOn('body') !== cursorWhileOff, 'the cursor fills with color when the effect is on'); await p.click('#fx');
       await p.fill('#vol', '100'); await p.click('#play'); await p.waitForTimeout(900);
       let m = await loud(p, 2500); want(m.avg > .01 && m.peak <= .6, `clip plays, peak ${m.peak.toFixed(2)}`);
       await p.click('#play'); await p.waitForTimeout(700); want((await loud(p, 400)).peak < 1e-4, 'stop is silent');
       await p.click('[data-p="1"]');
+      await checkCursors('on an instrument');
       const keys = [...'AWSEDFTGYHUJKOLP'].map(k => 'Key' + k);
       for (let i = 0; i < 3; i++) { for (const k of keys) await p.keyboard.down(k); await p.waitForTimeout(500); if (i < 2) for (const k of keys) await p.keyboard.up(k); }
       m = await loud(p, 1200); want(m.avg > .01 && m.peak <= .6, `16 keys at once, peak ${m.peak.toFixed(2)}`);
