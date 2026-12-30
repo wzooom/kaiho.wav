@@ -1,0 +1,10 @@
+# Generated or third-party files.
+website/demos.js
+website/instruments.js
+website/public/
+clips/
+iPlug2/
+build/
+out/
+*.md
+*.yml
