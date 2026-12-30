@@ -26,7 +26,7 @@ void EXPORT(event)(int type, int n, double value, int offset) {
   if (nEvents == kMaxEvents) { nEvents = 0; dsp.reset(rate, kMax); }   // never lose a note-off
   gs::NoteEvent& e = events[nEvents++]; e = {std::max(0, offset), gs::NoteEvent::Type(type), n, std::min(1.0, std::max(type == gs::NoteEvent::Bend ? -1.0 : 0.0, value))};
 }
-void EXPORT(setTransport)(double bpm, double beat, int playing) { if (bpm >= 20 && bpm <= 400) transport = {bpm, beat, playing != 0}; }
+void EXPORT(setTransport)(double bpm, double beat, int playing) { if (bpm >= 5 && bpm <= 999) transport = {bpm, beat, playing != 0}; }
 float* EXPORT(input)(int c) { return inF[c & 1]; }
 float* EXPORT(output)(int c) { return outF[c & 1]; }
 // The notes the last key press played, for plugins that build chords. chordNote(-1) is how many there are.

@@ -49,7 +49,9 @@ void PLUG_CLASS_NAME::ProcessBlock(iplug::sample** inputs, iplug::sample** outpu
   if (nFrames < 1 || nOut < 1) return;
   if (mRate <= 0) { for (int c = 0; c < nOut; ++c) std::fill_n(outputs[c], nFrames, 0.0); return; }
 
-  const gs::sample* in[2] = {inputs[0], nIn > 1 ? inputs[1] : inputs[0]};
+  // Instruments have no inputs at all.
+  const gs::sample* left = PluginDSP::kInstrument ? nullptr : inputs[0];
+  const gs::sample* in[2] = {left, nIn > 1 ? inputs[1] : left};
   double params[kNumParams];
   for (int i = 0; i < kNumParams; ++i) params[i] = GetParam(i)->Value();
   for (int i = 0; i < mNumEvents; ++i) mEvents[i].offset = std::clamp(mEvents[i].offset, 0, nFrames - 1);
