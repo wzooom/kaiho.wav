@@ -13,7 +13,7 @@ A plain static site: `index.html`, the clips in `audio/`, and the playable instr
 3. Only if that passes, the `live` branch moves to the new version.
 4. Cloudflare Pages watches `live`, builds it and puts it online.
 
-Cloudflare settings: production branch `live`, root folder `website`, build command
+Cloudflare settings (project `kaihowav`, address kaihowav.pages.dev): production branch `live`, root folder `website`, build command
 `python3 build.py . public`, output folder `public`, no preview deployments. Until launch,
 automatic production deployments are switched off too, so nothing goes online.
 
