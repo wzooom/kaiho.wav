@@ -1,0 +1,9 @@
+{
+  "name": "Note Catcher",
+  "id": "NtCt",
+  "type": "effect",
+  "version": "0.1.0",
+  "accent": "FFE14D",
+  "tagline": "Hears the tune on a track and hands it back as notes",
+  "description": "Put it on a melody, a bassline or a voice, press Catch and play the section once. It works out the notes as you hear them, edits included, ready for a software instrument. One note at a time, not chords. The sound of the track is left exactly as it was."
+}

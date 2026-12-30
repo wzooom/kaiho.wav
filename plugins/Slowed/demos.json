@@ -1,0 +1,10 @@
+[
+  {"clip": "night-owl", "preset": "Slowed + reverb"},
+  {"clip": "cherubs", "preset": "Slowed + reverb"},
+  {"clip": "ecstasy-x", "preset": "Slowed loop"},
+  {"clip": "cherubs", "preset": "Slowed loop"},
+  {"clip": "robot-lover", "preset": "Underwater"},
+  {"clip": "night-owl", "preset": "Underwater loop"},
+  {"clip": "ecstasy-x", "preset": "Just slowed"},
+  {"clip": "robot-lover", "preset": "Pitched up + air"}
+]
