@@ -9,6 +9,10 @@ The artists did not make or endorse this project.
 - `clips/piano-chords.flac`: Piano samples: Upright Piano by Simon Dalzell (Ivy Audio), from Versilian Studios VSCO 2 Community Edition ([source](https://github.com/sgossner/VSCO-2-CE)), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - `clips/supersaw.flac`: Made for this project, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - `clips/beat.flac`: Made for this project, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `clips/sung-tune.flac`: Made for this project, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `clips/hummed-tune.flac`: Made for this project, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `clips/bass-line.flac`: Made for this project, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `clips/lead-line.flac`: Made for this project, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - `clips/voice-spoken.flac`: Read by Linda Johnson for LibriVox, from the LJ Speech Dataset by Keith Ito, shortened ([source](https://keithito.com/LJ-Speech-Dataset/)), public domain
 - `clips/night-owl.flac`: "Night Owl" by Broke For Free, shortened ([source](http://freemusicarchive.org/music/Broke_For_Free/Directionless_EP/Broke_For_Free_-_Directionless_EP_-_01_Night_Owl)), [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 - `clips/ecstasy-x.flac`: "Ecstasy X" by Jason Shaw, shortened ([source](http://freemusicarchive.org/music/Jason_Shaw/Audionautix_Tech_Urban_Dance/TU-EcstasyX)), [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/)
