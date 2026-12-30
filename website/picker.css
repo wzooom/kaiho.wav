@@ -13,8 +13,8 @@
 #picks small{font-size:15px}
 .take{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;margin-top:26px}
 .take button{min-height:60px;padding:0 30px;border:2px solid var(--ink);background:var(--ink);color:#fff;font-weight:700;font-size:18px}
-.take button:hover:enabled{background:#fff;color:var(--ink)}
-.take button:disabled{background:none;color:var(--ink);border-style:dashed;cursor:default}
+.take button:hover{background:#fff;color:var(--ink)}
+.take button[aria-disabled=true]{background:none;color:var(--ink);border-style:dashed;cursor:default}
 .take p{max-width:52ch;font-size:15px}
 .plug button.add{background:none;color:var(--ink);margin-left:10px}
 .plug button.add:hover,.plug button.add[aria-pressed=true]{background:#fff;color:var(--ink)}

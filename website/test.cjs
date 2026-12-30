@@ -1,6 +1,7 @@
 // Opens the built site in a real browser and checks that it works and stays quiet and safe.
 //   node test.cjs <address>      needs: npm install playwright && npx playwright install chromium
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
+const { checkPicker } = require('./test-picker.cjs');
 const url = process.argv[2] || 'http://localhost:8080/', bad = [];
 const want = (ok, what) => { console.log(ok ? 'ok   ' : 'FAIL ', what); if (!ok) bad.push(what); };
 (async () => {
@@ -43,9 +44,8 @@ const want = (ok, what) => { console.log(ok ? 'ok   ' : 'FAIL ', what); if (!ok)
       for (let i = 0; i < 3; i++) { for (const k of keys) await p.keyboard.down(k); await p.waitForTimeout(500); if (i < 2) for (const k of keys) await p.keyboard.up(k); }
       m = await loud(p, 1200); want(m.avg > .01 && m.peak <= .6, `16 keys at once, peak ${m.peak.toFixed(2)}`);
       await p.evaluate(() => dispatchEvent(new Event('blur'))); await p.waitForTimeout(500); want((await loud(p, 400)).peak < 1e-4, 'no stuck notes when the page loses focus');
-      await p.click('#every'); want((await p.$$eval('#picks input', x => x.every(e => e.checked))) && /Download \d plugins/.test(await p.textContent('#take')), 'select all chooses every plugin');
-      await p.click('#pick0'); want(await p.$eval('#every', e => !e.checked && e.indeterminate), 'leaving one out is shown');
       await p.close();
-    })()]);
+    })(),
+    checkPicker(b, url, want)]);
   await b.close(); if (bad.length) { console.log(bad.length, 'problems'); process.exit(1); }
 })().catch(e => { console.error(e); process.exit(1); });

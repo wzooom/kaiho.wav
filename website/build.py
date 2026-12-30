@@ -1,6 +1,6 @@
 """Make the copy of the site that Cloudflare Pages serves: python3 build.py <website dir> <out dir>
 Stops with an error if anything the page needs is missing, so a broken site is never put online."""
-import re, shutil, sys
+import json, re, shutil, sys
 from pathlib import Path
 src, out = Path(sys.argv[1]), Path(sys.argv[2])
 D = "Free, open-source Audio Units for GarageBand. Hear each one off, then on."
@@ -30,7 +30,19 @@ for f in used: shutil.copyfile(src/"audio"/f, out/"audio"/f)
   Cache-Control: public, max-age=86400
 ''')
 for f in re.findall(r'"file":"([\w-]+)"', (src/"instruments.js").read_text()): assert (out/"instruments"/f"{f}.wasm").stat().st_size > 1000, f
-for f in re.findall(r"file:'([^']+\.pkg)'", (src/"downloads.js").read_text().split('*/')[1]): assert (out/"downloads"/f).stat().st_size > 1000, f
+
+def entries(name):
+    """The JSON value a generated script assigns, such as `const DEMOS = [...];`."""
+    text = (src/name).read_text()
+    return json.loads(re.search(r"const \w+ ?= ?([\[{].*[\]}]);?\s*$", text, re.S)[1])
+
+downloads = entries("downloads.js")
+plugins = {plugin["name"] for plugin in entries("demos.js")}
+assert not downloads or set(downloads) == plugins, "downloads.js must list every plugin on the page, or none"
+for name, part in downloads.items():
+    assert part["mb"] > 0, name
+    assert (out/"downloads"/part["file"]).stat().st_size > 1000, name
+
 big = [p.name for p in out.rglob("*") if p.is_file() and p.stat().st_size > 25 * 2**20]
 assert used and not big, big                       # Cloudflare's limit is 25 MiB a file
 print(len(used), "clips, ready in", out)
