@@ -1,0 +1,9 @@
+{
+  "name": "Easy Chords",
+  "id": "EzCh",
+  "type": "instrument",
+  "version": "0.1.0",
+  "accent": "7CF5FF",
+  "tagline": "Full chords from one finger, always in key",
+  "description": "Pick a key, then press one key at a time. White keys play the seven chords that belong together, and black keys play richer versions of them. It makes its own sound, so there is nothing else to set up."
+}

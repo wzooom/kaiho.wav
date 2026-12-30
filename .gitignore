@@ -1,0 +1,6 @@
+/build*/
+/iPlug2
+/iPlug2/
+/out/
+.DS_Store
+__pycache__/

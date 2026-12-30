@@ -1,0 +1,94 @@
+[
+  {
+    "id": "piano-scale",
+    "title": "C major scale, piano",
+    "kind": "melody",
+    "bpm": 120,
+    "beats": 16,
+    "credit": "Piano samples: Upright Piano by Simon Dalzell (Ivy Audio), from Versilian Studios VSCO 2 Community Edition",
+    "licence": "CC0 1.0",
+    "url": "https://github.com/sgossner/VSCO-2-CE"
+  },
+  {
+    "id": "piano-chords",
+    "title": "Piano chords",
+    "kind": "chords",
+    "bpm": 120,
+    "beats": 16,
+    "credit": "Piano samples: Upright Piano by Simon Dalzell (Ivy Audio), from Versilian Studios VSCO 2 Community Edition",
+    "licence": "CC0 1.0",
+    "url": "https://github.com/sgossner/VSCO-2-CE"
+  },
+  {
+    "id": "supersaw",
+    "title": "Big synth chords",
+    "kind": "chords",
+    "bpm": 140,
+    "beats": 16,
+    "credit": "Made for this project",
+    "licence": "CC0 1.0",
+    "url": ""
+  },
+  {
+    "id": "beat",
+    "title": "Dance beat",
+    "kind": "drums",
+    "bpm": 140,
+    "beats": 16,
+    "credit": "Made for this project",
+    "licence": "CC0 1.0",
+    "url": ""
+  },
+  {
+    "id": "night-owl",
+    "title": "Night Owl",
+    "kind": "song",
+    "bpm": 128.825,
+    "beats": 16,
+    "credit": "\"Night Owl\" by Broke For Free, shortened",
+    "licence": "CC-BY 3.0",
+    "url": "http://freemusicarchive.org/music/Broke_For_Free/Directionless_EP/Broke_For_Free_-_Directionless_EP_-_01_Night_Owl",
+    "artist": "Broke For Free",
+    "start": 64.59,
+    "beat_confidence": 0.4
+  },
+  {
+    "id": "ecstasy-x",
+    "title": "Ecstasy X",
+    "kind": "song",
+    "bpm": 135.285,
+    "beats": 16,
+    "credit": "\"Ecstasy X\" by Jason Shaw, shortened",
+    "licence": "CC-BY 3.0",
+    "url": "http://freemusicarchive.org/music/Jason_Shaw/Audionautix_Tech_Urban_Dance/TU-EcstasyX",
+    "artist": "Jason Shaw",
+    "start": 8.51,
+    "beat_confidence": 0.18
+  },
+  {
+    "id": "cherubs",
+    "title": "Cherubs",
+    "kind": "song",
+    "bpm": 164.95,
+    "beats": 16,
+    "credit": "\"Cherubs\" by Josh Woodward, shortened",
+    "licence": "CC-BY 3.0",
+    "url": "http://freemusicarchive.org/music/Josh_Woodward/netBloc_Vol_31_Goodbye_Hello/05_-_Josh_Woodward_-_Cherubs",
+    "artist": "Josh Woodward",
+    "start": 180.0,
+    "beat_confidence": 0.38
+  },
+  {
+    "id": "robot-lover",
+    "title": "You Were My Robot Lover",
+    "kind": "song",
+    "bpm": 168.03,
+    "beats": 16,
+    "credit": "\"You Were My Robot Lover\" by Quiet Music for Tiny Robots, shortened",
+    "licence": "CC-BY 4.0",
+    "url": "http://freemusicarchive.org/music/Quiet_Music_for_Tiny_Robots/The_February_Album/09_You_Were_My_Robot_Lover",
+    "artist": "Quiet Music for Tiny Robots",
+    "start": 106.78,
+    "beat_confidence": 0.92
+  }
+]

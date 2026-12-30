@@ -1,0 +1,35 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "clips/**"]
+  workflow_dispatch:
+concurrency: { group: build, cancel-in-progress: true }   # never pay for two Mac builds at once
+permissions: { contents: read }
+jobs:
+  sound:
+    name: Sound and ear-safety checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -k -j4 check-all
+  mac:
+    name: Audio Units
+    needs: sound          # Mac minutes cost ten times as much, so only spend them on code that passes
+    runs-on: macos-15
+    timeout-minutes: 25   # a stuck build cannot eat the free allowance
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/bootstrap.sh
+      - name: Build for Apple Silicon and Intel
+        run: |
+          which ninja || brew install ninja
+          cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release -DIPLUG2_UNIVERSAL=ON -DIPLUG_DEPLOY_PLUGINS=OFF .
+          ninja -C build
+      - name: Test with Apple's validator
+        run: tools/validate.sh build/out
+      - name: Package
+        run: tools/package.sh build/out dist
+      - uses: actions/upload-artifact@v4
+        with: { name: plugins, path: dist, retention-days: 7 }

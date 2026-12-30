@@ -1,0 +1,16 @@
+HOW TO INSTALL
+
+1. Quit GarageBand.
+2. In Finder, press Command-Shift-G, paste this and press Return:
+      ~/Library/Audio/Plug-Ins/Components
+   If the folder does not exist, use ~/Library/Audio/Plug-Ins and make a folder in it called Components.
+3. Drag the .component file into it.
+4. Open GarageBand. Select a track and open Smart Controls (press B), then find the plugin under
+   Plug-ins > Audio Units. Instruments are in the instrument slot of a software instrument track.
+
+If macOS blocks it: open System Settings > Privacy & Security, scroll down and click Open Anyway,
+then open GarageBand again. This happens because we do not pay Apple for a developer account.
+The full source code is public so anyone can check what the plugin does.
+
+To remove it, delete the .component file from the same folder.
+Start with your volume low whenever you try a new plugin.

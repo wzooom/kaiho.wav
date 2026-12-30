@@ -1,0 +1,9 @@
+{
+  "name": "Half Speed",
+  "id": "HfSp",
+  "type": "effect",
+  "version": "0.1.0",
+  "accent": "7C6BFF",
+  "tagline": "One-switch half-time drops for GarageBand",
+  "description": "Drops a loop, vocal or whole beat to half speed and an octave lower, in time with the song. Flip one switch for the drop, flip it back to return."
+}

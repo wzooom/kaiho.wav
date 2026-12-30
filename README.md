@@ -1,0 +1,19 @@
+# kaiho.wav
+
+Free Audio Units for GarageBand on Mac. Early work in progress: nothing here is released yet.
+
+| Plugin | What it does |
+|---|---|
+| Pump | Ducks a sound out of the way of the kick, in time with the song or by following the kick on another track |
+| Easy Chords | Plays full chords in your key from one finger |
+| Half Speed | Drops a loop to half speed, an octave lower |
+
+To install a plugin, see [INSTALL.txt](INSTALL.txt). To build or add one, see [AGENTS.md](AGENTS.md).
+
+    make check-all                     sound and ear-safety checks, on any computer
+    tools/bootstrap.sh                 fetch iPlug2, then on a Mac:
+    cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release -DIPLUG2_UNIVERSAL=ON . && ninja -C build
+
+The code is under the MIT licence. Songs and samples in `clips/` have their own licences, listed in
+[CREDITS.md](CREDITS.md). Plugins are built with [iPlug2](https://github.com/iPlug2/iPlug2).
+The shown brand is set in `brand.json`, and artist names on presets in `artists.json`.

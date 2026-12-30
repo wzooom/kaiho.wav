@@ -1,0 +1,9 @@
+{
+  "name": "Pump",
+  "id": "Pump",
+  "type": "effect",
+  "version": "0.1.0",
+  "accent": "FF4FA3",
+  "tagline": "Sidechain ducking for GarageBand",
+  "description": "Makes a bass, pad or whole mix duck out of the way of the kick. Works in time with the song, or follows the real kick on another track."
+}
