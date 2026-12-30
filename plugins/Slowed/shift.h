@@ -6,8 +6,8 @@
 // turned until it agrees with the frame before it. One turn is shared by every bin around a
 // peak and by both channels, which keeps notes solid and the stereo picture still.
 #pragma once
-#include "fft.h"
-#include "resample.h"
+#include "fourier.h"
+#include "between_samples.h"
 
 namespace slowed {
 

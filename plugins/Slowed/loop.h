@@ -4,7 +4,7 @@
 // recording. It never runs faster than the recording, so it can never catch it up. Each
 // restart fades from one voice to the next, with weights that add up to one.
 #pragma once
-#include "resample.h"
+#include "between_samples.h"
 
 namespace slowed {
 

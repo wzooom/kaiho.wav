@@ -4,6 +4,7 @@
 Usage: tools/generate.py <output folder>. Prints the plugin names, separated by semicolons.
 """
 
+import functools
 import json
 import math
 import pathlib
@@ -121,6 +122,14 @@ def table_text(code, start):
     return text[: text.index("};")]
 
 
+@functools.cache
+def library_headers():
+    """The names of iPlug2's headers. One of ours with the same name would be read instead."""
+    folders = ("IPlug", "IGraphics", "WDL")
+    paths = (path for folder in folders for path in (ROOT / "iPlug2" / folder).rglob("*.h"))
+    return {path.name.lower() for path in paths}
+
+
 def read_preset_names(code):
     return re.findall(r'\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*\{', table_text(code, "kPresets[]"))
 
@@ -164,6 +173,9 @@ class Plugin:
         unknown = set(self.credit) - set(self.presets)
         if unknown:
             sys.exit(f"{self.folder}: artists.json names presets that do not exist: {unknown}")
+        for header in self.source.glob("*.h"):
+            if header.name.lower() in library_headers():
+                sys.exit(f"{self.folder}: iPlug2 has its own {header.name}, so rename this one")
 
     def names_header(self):
         return NAMES_TEMPLATE.format(
