@@ -4,7 +4,7 @@ import re, shutil, sys
 from pathlib import Path
 src, out = Path(sys.argv[1]), Path(sys.argv[2])
 D = "Free, open-source Audio Units for GarageBand. Hear each one off, then on."
-STAR = "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23ff2b1a' d='M8 0l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'/%3E%3C/svg%3E"
+STAR = "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23b34fb0' d='M8 0l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'/%3E%3C/svg%3E"
 html = (src/"index.html").read_text()
 html, n = re.subn(r'<meta name="claude:search"[^>]*>', f'''<meta name="description" content="{D}">
 <meta property="og:title" content="kaiho.wav">
@@ -19,7 +19,7 @@ shutil.copyfile(src/"instruments.js", out/"instruments.js")
 shutil.copytree(src/"instruments", out/"instruments", dirs_exist_ok=True)
 for f in used: shutil.copyfile(src/"audio"/f, out/"audio"/f)
 (out/"404.html").write_text('''<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found | kaiho.wav</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:1rem;padding:1.5rem;background:#ff2b1a;color:#0a0a0b;font:1.1rem system-ui,sans-serif}h1,p{margin:0}a{color:inherit}</style>
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:1rem;padding:1.5rem;background:linear-gradient(135deg,#ffc1bd,#f5a0ee 40%,#9dbcff 70%,#5ce6f9);color:#0d1c42;font:1.1rem system-ui,sans-serif}h1,p{margin:0}a{color:inherit}</style>
 <h1>There's nothing at this address.</h1><p><a href="/">Go to kaiho.wav</a></p></html>''')
 (out/"_headers").write_text('''/*
   X-Content-Type-Options: nosniff
