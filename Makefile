@@ -1,5 +1,5 @@
-# make check-Pump   sound checks for one plugin (add -all for every plugin)
-# make demos-Pump   off and on demo clips into out/demos/Pump
+# make check-Dotto  sound checks for one plugin (add -all for every plugin)
+# make demos-Dotto  off and on demo clips into out/demos/Dotto
 PLUGINS := $(notdir $(patsubst %/plugin.json,%,$(wildcard plugins/*/plugin.json)))
 CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Wno-unknown-warning-option -Wno-mismatched-new-delete -Icore -Itools
 .PHONY: web check-all check-% demos-%

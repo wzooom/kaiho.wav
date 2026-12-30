@@ -2,7 +2,7 @@
 #include "gs.h"
 #include "KickBus.h"
 
-class PumpDSP {
+class DottoDSP {
 public:
   enum { kMode, kRate, kDepth, kAttack, kHold, kRelease, kCurve, kLowsOnly, kSplit, kSense, kChannel, kNumParams };
   enum { kInTime, kFollowKick, kImTheKick };
@@ -12,7 +12,7 @@ public:
   static constexpr const char* kBuses[] = {"A", "B", "C", "D"};
 
   static constexpr gs::Param kParams[kNumParams] = {
-    gs::Param::choice("Mode", 0, kModes, "In time ducks on every beat. Follow kick listens to a Pump set to I'm the kick on your drum track."),
+    gs::Param::choice("Mode", 0, kModes, "In time ducks on every beat. Follow kick listens to a Dotto set to I'm the kick on your drum track."),
     gs::Param::choice("Rate", 2, kRates, "How often it ducks. In Follow kick, how long one duck may last."),
     gs::Param::knob("Depth", 100, 0, 100, "%", "How far the sound drops. 100 is silence."),
     gs::Param::knob("Attack", 4, 0.5, 60, "ms", "How fast the sound drops. Raise it if you hear a click.", 2.5),
@@ -45,7 +45,7 @@ public:
 
   void reset(double sr, int) {
     mSR = sr;
-    mDuck = 0; mHeadShown = -1; mHit = mPending = pump::KickBus::kNone; mHitFrom = 0;
+    mDuck = 0; mHeadShown = -1; mHit = mPending = dotto::KickBus::kNone; mHitFrom = 0;
     mDepth.setTime(0.02, sr); mLows.setTime(0.02, sr); mSplit.setTime(0.03, sr);
     mPrimed = false; mExpect = -1; mOpenSlot = kNoSlot; mOpenHit = false;
     for (auto& f : mLow) f.reset();
@@ -63,7 +63,7 @@ public:
     const double bpm = b.transport.bpm > 1 ? b.transport.bpm : 120.0;
     const double perSample = bpm / 60.0 / mSR;             // beats per sample
     const Shape shape = makeShape(p, bpm);
-    const int bus = std::clamp(int(p[kChannel] + 0.5), 0, pump::KickBus::kChannels - 1);
+    const int bus = std::clamp(int(p[kChannel] + 0.5), 0, dotto::KickBus::kChannels - 1);
 
     if (mode == kImTheKick) { listen(b, perSample, bus); return; }
     mExpect = -1; mOpenSlot = kNoSlot;
@@ -80,7 +80,7 @@ public:
           mHeadShown = ph;
         } else {
           if (i % 16 == 0) {
-            const double h = pump::KickBus::get().latest(bus, beat + 16 * perSample, shape.beats);
+            const double h = dotto::KickBus::get().latest(bus, beat + 16 * perSample, shape.beats);
             if (h != mHit) { mPending = h; }
           }
           if (mPending != mHit && beat >= mPending) { mHitFrom = mDuck; mHit = mPending; }
@@ -139,7 +139,7 @@ private:
   // "I'm the kick": pass the sound through untouched and note where each hit lands.
   void listen(const gs::Block& b, double perSample, int bus) {
     const double thresh = gs::dbToGain(-12 - 0.36 * b.params[kSense]);
-    auto& timeline = pump::KickBus::get();
+    auto& timeline = dotto::KickBus::get();
     if (bus != mBus || std::abs(b.transport.beat - mExpect) > 0.01) { mOpenSlot = kNoSlot; mBus = bus; }
     mHeadShown = -1;
     for (int i = 0; i < b.frames; ++i) {
@@ -156,7 +156,7 @@ private:
 
       // The detector needs about 2 ms to be sure, so date the hit back by that much.
       const double beat = b.transport.beat + i * perSample - 0.002 * mSR * perSample;
-      const long long slot = pump::KickBus::slotOf(beat);
+      const long long slot = dotto::KickBus::slotOf(beat);
       if (slot != mOpenSlot) {
         // Replaying a section forgets hits that are no longer there.
         if (mOpenSlot != kNoSlot && slot == mOpenSlot + 1 && !mOpenHit && mWhole) timeline.erase(bus, mOpenSlot);
@@ -177,4 +177,4 @@ private:
   long long mOpenSlot = kNoSlot;
   int mBus = 0;
 };
-using PluginDSP = PumpDSP;
+using PluginDSP = DottoDSP;

@@ -1,18 +1,42 @@
 #!/bin/bash
-# Installs the built plugins for this user and runs Apple's auval on each. Usage: tools/validate.sh <folder with .component files>
+# Installs an installer the way a visitor would, then runs Apple's auval on every plugin.
+# Usage: tools/validate.sh <installer.pkg>
 set -uo pipefail
 cd "$(dirname "$0")/.."
-dest="$HOME/Library/Audio/Plug-Ins/Components"; mkdir -p "$dest"; bad=0; seen=0
+installed="$HOME/Library/Audio/Plug-Ins/Components"
 maker=$(python3 -c 'import json; print(json.load(open("brand.json"))["code"])')
-for c in "$1"/*.component; do
-  n=$(basename "$c" .component); lipo -archs "$c/Contents/MacOS/$n" | grep -q x86_64 && lipo -archs "$c/Contents/MacOS/$n" | grep -q arm64 || { echo "FAIL $n is not universal"; bad=1; }
-  codesign --force --sign - "$c" && ditto "$c" "$dest/$n.component"
+failed=0
+
+fail() {
+  echo "FAIL $1"
+  failed=1
+}
+
+# Browsers mark downloads as quarantined. If installed plugins kept the mark, macOS would ask about each one.
+xattr -w com.apple.quarantine "0081;00000000;Safari;" "$1" || fail "could not mark the installer as downloaded"
+pkgutil --expand "$1" "$(mktemp -d)/contents" || fail "macOS cannot read the installer"
+installer -pkg "$1" -target CurrentUserHomeDirectory || fail "the installer did not run"
+xattr -lr "$installed" | grep quarantine && fail "installed plugins are still quarantined"
+
+killall -9 AudioComponentRegistrar 2>/dev/null
+sleep 3
+
+for info in plugins/*/plugin.json; do
+  name=$(basename "$(dirname "$info")")
+  read -r type id <<< "$(python3 -c '
+import json, sys
+plugin = json.load(open(sys.argv[1]))
+print({"effect": "aufx", "instrument": "aumu"}[plugin["type"]], plugin["id"])' "$info")"
+
+  binary="$installed/$name.component/Contents/MacOS/$name"
+  lipo "$binary" -verify_arch x86_64 arm64 || fail "$name does not support both kinds of Mac"
+
+  log="/tmp/auval-$name.log"
+  if auval -strict -v "$type" "$id" "$maker" > "$log" 2>&1; then
+    echo "ok   $name"
+  else
+    fail "$name"
+    tail -60 "$log"
+  fi
 done
-killall -9 AudioComponentRegistrar 2>/dev/null; sleep 3
-for f in plugins/*/plugin.json; do
-  n=$(basename "$(dirname "$f")"); seen=$((seen + 1))
-  read -r type id <<< "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print({"effect":"aufx","instrument":"aumu"}[p["type"]], p["id"])' "$f")"
-  if auval -strict -v "$type" "$id" "$maker" > "/tmp/auval-$n.log" 2>&1; then echo "ok   $n"; else echo "FAIL $n"; tail -60 "/tmp/auval-$n.log"; bad=1; fi
-done
-[ "$seen" -gt 0 ] || { echo "FAIL nothing to test"; exit 1; }
-exit $bad
+exit $failed

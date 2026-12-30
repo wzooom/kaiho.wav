@@ -7,7 +7,7 @@ from make_clips import load
 out = ROOT / "out/listen"; out.mkdir(parents=True, exist_ok=True); data = []
 def peaks(f, n=150):
     x = np.abs(load(f, 22050, 1)[:, 0]); return [round(float(c.max()), 2) for c in np.array_split(x, n)]
-for name in sys.argv[1:] or ["Pump", "EasyChords", "HalfSpeed"]:
+for name in sys.argv[1:] or ["Dotto", "EasyChords", "HalfSpeed"]:
     d = ROOT / "out/demos" / name; j = json.loads((d / "demos.json").read_text())
     for m in j["demos"]:
         for k in ("off", "on"):

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Hear the plugins</title>
-<meta name="claude:search" content="A listening page for three free GarageBand plugins: Pump, Easy Chords and Half Speed. Press play on a clip, then flip a switch to hear the effect off and on without losing your place. White page with black waveforms, bright colours and pixel blackletter titles. An A/B audio comparison player.">
+<meta name="claude:search" content="A listening page for three free GarageBand plugins: Dotto, Easy Chords and Half Speed. Press play on a clip, then flip a switch to hear the effect off and on without losing your place. White page with black waveforms, bright colours and pixel blackletter titles. An A/B audio comparison player.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jacquard+24&family=Roboto:wght@400;500;700&display=swap">
 <style>
@@ -48,7 +48,7 @@ async function start(c){stop();ctx??=new(window.AudioContext||window.webkitAudio
 function flip(c,on){c.on=on;c.bOn?.setAttribute('aria-pressed',on);c.bOff?.setAttribute('aria-pressed',!on);c.w.show(on);if(cur===c&&c.gain)for(const k in c.mix)c.mix[k].gain.setTargetAtTime((k==='on')===on?1:0,ctx.currentTime,.012)}
 function tick(){const c=cur;if(!c||!c.gain)return;c.w.head(Math.max(0,(ctx.currentTime-c.t)%c.len/c.len));requestAnimationFrame(tick)}
 vol.addEventListener('input',()=>master?.gain.setTargetAtTime(level(),ctx.currentTime,.03));
-const say={Pump:'Try the synth clip first. With Pump on, the chords drop out of the way of every kick and swell back.',EasyChords:'An instrument, so there is no Off. Every clip is played with one finger, one key at a time.',HalfSpeed:'Flip it on and the loop drops to half speed, an octave lower.'};
+const say={Dotto:'Try the synth clip first. With Dotto on, the chords drop out of the way of every kick and swell back.',EasyChords:'An instrument, so there is no Off. Every clip is played with one finger, one key at a time.',HalfSpeed:'Flip it on and the loop drops to half speed, an octave lower.'};
 const lic=l=>({'CC-BY 3.0':'https://creativecommons.org/licenses/by/3.0/','CC-BY 4.0':'https://creativecommons.org/licenses/by/4.0/','CC0 1.0':'https://creativecommons.org/publicdomain/zero/1.0/'})[l];
 fetch('data.json').then(r=>r.json()).then(all=>{for(const{plugin:p,demos}of all){
  const g=el('div',{className:'grid'}),s=el('section',{},el('h2',{textContent:p.name}),el('p',{textContent:p.description}),el('p',{textContent:say[p.name.replace(' ','')]||''}),g);s.style.setProperty('--a','#'+p.accent);list.append(s);

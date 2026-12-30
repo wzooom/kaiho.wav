@@ -4,7 +4,7 @@ Free Audio Units for GarageBand on Mac. Early work in progress: nothing here is 
 
 | Plugin | What it does |
 |---|---|
-| Pump | Ducks a sound out of the way of the kick, in time with the song or by following the kick on another track |
+| Dotto | Ducks a sound out of the way of the kick, in time with the song or by following the kick on another track |
 | Easy Chords | Plays full chords in your key from one finger |
 | Half Speed | Drops a loop to half speed, an octave lower |
 
