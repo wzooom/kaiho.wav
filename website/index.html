@@ -6,7 +6,7 @@
     <title>kaiho.wav</title>
     <meta
       name="claude:search"
-      content="Interactive website prototype for a free library of GarageBand Audio Unit plugins. A liquid chrome star floats over a pixel-blackletter wordmark; visitors hear before-and-after clips of three plugins, flip each effect on or off, play a chord keyboard, choose presets, tick the plugins to download and spin the star. The page is a pale pixel-dithered gradient with the effect off and floods with flowing color with it on, and a menu switches between four color schemes. Includes the plugin library, a download picker, before-and-after waveforms and Mac install steps. Also a plugin store, landing page, Y2K chrome."
+      content="Interactive website prototype for a free library of GarageBand Audio Unit plugins. A liquid chrome star floats over a pixel-blackletter wordmark; visitors hear before-and-after clips of nine plugins, flip each effect on or off, play the instruments on a keyboard, choose presets, tick the plugins to download and spin the star. The page is a pale pixel-dithered gradient with the effect off and floods with flowing color with it on, and a menu switches between four color schemes. Includes the plugin library, a download picker, before-and-after waveforms and Mac install steps. Also a plugin store, landing page, Y2K chrome."
     />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -57,7 +57,11 @@
           <div class="inst">
             <div class="set" id="set"></div>
             <div class="kb" id="kb" role="group" aria-label="Keyboard"></div>
-            <p id="say"></p>
+            <div class="under">
+              <p id="say"></p>
+              <button id="lower">Lower</button>
+              <button id="higher">Higher</button>
+            </div>
           </div>
           <div id="demos" role="radiogroup" aria-label="Preset to hear"></div>
           <button id="fx" role="switch" aria-checked="false">
@@ -82,9 +86,9 @@
         <div class="more">
           <p>
             This is a preview, and there is nothing to download yet. You're hearing short clips made
-            with each plugin, and the Easy Chords keyboard runs the plugin's own sound code in your
-            browser. Presets named after artists are inspired by how they use an effect. The artists
-            haven't made or endorsed them, and we'll rename or remove one if they ask.
+            with each effect, and the keyboards run the instruments' own sound code in your browser.
+            Presets named after artists are inspired by how they use an effect. The artists haven't
+            made or endorsed them, and we'll rename or remove one if they ask.
           </p>
           <p>Songs and samples in the clips, each shortened and played through the plugins:</p>
           <ul id="songs"></ul>
@@ -169,8 +173,8 @@
             <h3>Load it</h3>
             <p>
               Select a track and open Smart Controls. Under Plug-ins, click an empty slot and pick
-              the plugin from the Audio Units submenu. Easy Chords makes its own sound, so it goes
-              in the Instrument slot.
+              the plugin from the Audio Units submenu. Easy Chords, Beat Keys, Vowel Chops and
+              Sample Keys make their own sound, so they go in the Instrument slot.
             </p>
           </li>
           <li>

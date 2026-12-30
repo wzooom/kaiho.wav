@@ -6,7 +6,6 @@
 import { byId } from '../dom.js';
 import { nudgeStar } from '../star/star-motion.js';
 import { startAudio } from './audio-engine.js';
-import { isExamplePlaying } from './example.js';
 import {
   keepGlowing,
   loadInstrument,
@@ -15,15 +14,17 @@ import {
   setSoundingNotes,
 } from './instrument.js';
 import { NOTE_VELOCITY } from './music.js';
-import { stopPlaying } from './player.js';
+import { isPlayWanted, stopPlaying } from './player.js';
 
 const LONGEST_HOLD_MS = 20000;
 /** How long to play a key that was let go while the sound was still loading. */
 const LATE_NOTE_MS = 220;
 const GLOW_AFTER_MS = 2200;
 
-/** From who is holding to { note, isSounding, releasedWhileLoading, timeout }. */
+/** From who is holding to { note, isSounding, releasedWhileLoading, silenceCount, timeout }. */
 const holds = new Map();
+/** Counts how often everything was silenced, so a note still loading then is never played. */
+let silenceCount = 0;
 
 export const heldNotes = () => [...holds.values()].map((hold) => hold.note);
 export const isHolding = (holder) => holds.has(holder);
@@ -32,10 +33,10 @@ export const isAnyNoteHeld = () => holds.size > 0;
 export function pressNote(holder, note) {
   if (holds.get(holder)?.note === note) return;
   releaseNote(holder);
-  if (isExamplePlaying()) stopPlaying();
+  if (isPlayWanted()) stopPlaying();
   startAudio();
 
-  const hold = { note, isSounding: false, releasedWhileLoading: false };
+  const hold = { note, isSounding: false, releasedWhileLoading: false, silenceCount };
   hold.timeout = setTimeout(() => releaseNote(holder), LONGEST_HOLD_MS);
   holds.set(holder, hold);
   nudgeStar(0.5);
@@ -52,6 +53,7 @@ export function pressNote(holder, note) {
 }
 
 function playLoadedNote(holder, hold) {
+  if (hold.silenceCount !== silenceCount) return;
   const { note } = hold;
   const isStillHeld = holds.get(holder) === hold;
   if (!isStillHeld && !hold.releasedWhileLoading) return;
@@ -65,7 +67,7 @@ export function releaseNote(holder) {
   if (!hold) return;
   clearTimeout(hold.timeout);
   holds.delete(holder);
-  if (!hold.isSounding) hold.releasedWhileLoading = !document.hidden;
+  if (!hold.isSounding) hold.releasedWhileLoading = true;
   else if (!heldNotes().includes(hold.note)) sendToInstrument({ type: 'off', note: hold.note });
   keepGlowing(GLOW_AFTER_MS);
   if (isAnyNoteHeld()) notesChanged();
@@ -73,6 +75,7 @@ export function releaseNote(holder) {
 }
 
 export function releaseAllNotes() {
+  silenceCount += 1;
   for (const holder of [...holds.keys()]) releaseNote(holder);
   sendToInstrument({ type: 'panic' });
   setSoundingNotes([]);

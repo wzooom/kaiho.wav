@@ -9,18 +9,23 @@
 }
 
 .tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* The gaps show the dark background, which draws the lines between the tabs. */
+  gap: 2px;
   border-bottom: 2px solid var(--ink);
-  overflow-x: auto;
-  scrollbar-width: none;
+  background: var(--ink);
+}
+/* The tabs and the volume share one grid. */
+.plugins {
+  display: contents;
 }
 .tabs button {
-  min-height: 48px;
-  padding: 0 22px;
+  min-height: 44px;
+  padding: 0 4px;
   border: 0;
-  border-right: 2px solid var(--ink);
-  background: none;
-  font: 28px/1 var(--black);
+  background: #fff;
+  font: 26px/1 var(--black);
 }
 .tabs button[aria-pressed='true'] {
   background: var(--ink);
@@ -31,10 +36,11 @@
 }
 
 .tools {
-  margin-left: auto;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 20px;
+  background: #fff;
   padding: 0 16px;
   font-size: 15px;
 }
@@ -256,6 +262,9 @@ input[type='range']::-moz-range-thumb {
 }
 
 @media (max-width: 820px) {
+  .tabs button {
+    font-size: 22px;
+  }
   #play svg {
     width: 24px;
     height: 24px;
@@ -264,21 +273,25 @@ input[type='range']::-moz-range-thumb {
 
 @media (max-width: 640px) {
   .tabs {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plugins {
+    position: relative;
+    display: flex;
+    gap: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .tabs button {
-    flex: 1;
-    padding: 0 8px;
-  }
-  .tabs button:nth-of-type(3) {
-    border-right: 0;
+    flex: none;
+    min-height: 48px;
+    padding: 0 14px;
+    font-size: 26px;
   }
   .tools {
-    justify-content: space-between;
+    justify-content: start;
     gap: 14px;
-    width: 100%;
     padding: 0 14px;
-    border-top: 2px solid var(--ink);
     font-size: 14px;
   }
   .tools label {

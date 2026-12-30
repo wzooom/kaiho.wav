@@ -8,12 +8,21 @@ import {
   releaseAllNotes,
   releaseNote,
 } from './sound/held-notes.js';
-import { currentLayout, currentValues, onNotesChanged, soundingNotes } from './sound/instrument.js';
+import {
+  currentLayout,
+  currentValues,
+  firstKeyboardNote,
+  onNotesChanged,
+  soundingNotes,
+} from './sound/instrument.js';
 import { isWhiteKey, noteName } from './sound/music.js';
+import { isPlayWanted, stopPlaying } from './sound/player.js';
 import { heroLayout } from './star/hero-layout.js';
 import { currentDemo, isInstrumentChosen } from './state.js';
 
 const NARROW_SCREEN = 640;
+const LOWEST_FIRST_NOTE = 36;
+const HIGHEST_FIRST_NOTE = 84;
 const WHITE_KEYS_ON_NARROW_SCREEN = 8;
 const WHITE_KEYS_ON_WIDE_SCREEN = 15;
 /** The width of a black key, as a percentage of a white one. */
@@ -44,15 +53,34 @@ const COMPUTER_KEYS = [
 const keyboard = byId('kb');
 let whiteKeyCount = 0;
 let lastShown = '';
+/** How many octaves the visitor has moved a keyboard that is too narrow to show every key. */
+let octavesMoved = 0;
 
 const whiteKeysThatFit = () =>
-  innerWidth <= NARROW_SCREEN ? WHITE_KEYS_ON_NARROW_SCREEN : WHITE_KEYS_ON_WIDE_SCREEN;
+  isNarrow() ? WHITE_KEYS_ON_NARROW_SCREEN : WHITE_KEYS_ON_WIDE_SCREEN;
+
+const isNarrow = () => innerWidth <= NARROW_SCREEN;
+const firstShownNote = () => firstKeyboardNote() + (isNarrow() ? octavesMoved * 12 : 0);
+
+function moveKeyboard(octaves) {
+  silenceInstrument();
+  octavesMoved += octaves;
+  drawKeyboard();
+}
+
+/** Call this when another plugin or preset is chosen, to start from its usual keys. */
+export function resetKeyboard() {
+  octavesMoved = 0;
+  drawKeyboard();
+}
 
 export function drawKeyboard() {
   whiteKeyCount = whiteKeysThatFit();
+  byId('lower').disabled = firstShownNote() <= LOWEST_FIRST_NOTE;
+  byId('higher').disabled = firstShownNote() >= HIGHEST_FIRST_NOTE;
   const keys = [];
   let whiteKeysDrawn = 0;
-  for (let note = currentLayout().firstNote; whiteKeysDrawn < whiteKeyCount; note++) {
+  for (let note = firstShownNote(); whiteKeysDrawn < whiteKeyCount; note++) {
     keys.push(keyMarkup(note, whiteKeysDrawn));
     if (isWhiteKey(note)) whiteKeysDrawn += 1;
   }
@@ -62,16 +90,17 @@ export function drawKeyboard() {
 }
 
 function keyMarkup(note, whiteKeysToTheLeft) {
-  const { firstNote, keyLabel } = currentLayout();
+  const { keyLabel, describeKey } = currentLayout();
+  const firstNote = firstShownNote();
   const isWhite = isWhiteKey(note);
   const label = escapeHtml(keyLabel(note, currentValues()));
-  const description = isWhite ? `plays ${label}` : 'a richer chord';
+  const description = escapeHtml(describeKey(note, currentValues()));
   const left = (whiteKeysToTheLeft / whiteKeyCount) * 100;
   const position = isWhite ? '' : `style="left:${left}%;width:${BLACK_KEY_WIDTH / whiteKeyCount}%"`;
   const [, computerKey = ''] = COMPUTER_KEYS[note - firstNote] ?? [];
   return `
     <button class="${isWhite ? 'w' : 'b'}" data-n="${note}" tabindex="${note === firstNote ? 0 : -1}"
-      aria-label="${noteName(note)} key, ${description}" ${position}>
+      aria-label="${noteName(note)} key, plays ${description}" ${position}>
       <span>${label}</span>
       <kbd>${computerKey}</kbd>
     </button>`;
@@ -91,9 +120,16 @@ export function showNotes() {
     key.classList.toggle('down', held.has(note));
     key.classList.toggle('ring', !held.has(note) && heard.includes(note));
   }
-  byId('say').textContent = heard.length
-    ? `You hear ${heard.map(noteName).join(', ')}`
-    : presetHint(currentDemo());
+  byId('say').textContent = whatIsHeard([...held], heard) || presetHint(currentDemo());
+}
+
+/** The notes of a chord if the plugin reports them, or else what the keys held down do. */
+function whatIsHeard(held, chord) {
+  const { describeKey } = currentLayout();
+  const names = chord.length
+    ? chord.map(noteName)
+    : held.map((note) => describeKey(note, currentValues()));
+  return names.length ? `You hear ${names.join(', ')}` : '';
 }
 
 function presetHint(demo) {
@@ -106,16 +142,23 @@ export function setUpKeyboard() {
   playWithPointer();
   playWithFocusedKey();
   playWithComputerKeys();
-  addEventListener('blur', releaseAllNotes);
-  addEventListener('pagehide', releaseAllNotes);
+  byId('lower').addEventListener('click', () => moveKeyboard(-1));
+  byId('higher').addEventListener('click', () => moveKeyboard(1));
+  addEventListener('blur', silenceInstrument);
+  addEventListener('pagehide', silenceInstrument);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) releaseAllNotes();
+    if (document.hidden) silenceInstrument();
   });
   addEventListener('resize', () => {
     if (!isInstrumentChosen() || whiteKeyCount === whiteKeysThatFit()) return;
-    releaseAllNotes();
+    silenceInstrument();
     drawKeyboard();
   });
+}
+
+function silenceInstrument() {
+  if (isInstrumentChosen() && isPlayWanted()) stopPlaying();
+  releaseAllNotes();
 }
 
 function playWithPointer() {
@@ -182,7 +225,7 @@ function playWithComputerKeys() {
     if (index < 0 || !isInstrumentChosen() || !heroLayout.isVisible) return;
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.matches?.('select, textarea, input[type=text]')) return;
-    const note = currentLayout().firstNote + index;
+    const note = firstShownNote() + index;
     if (!findKey(note)) return;
     pressNote(event.code, note);
     event.preventDefault();

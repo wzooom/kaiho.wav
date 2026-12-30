@@ -24,6 +24,8 @@ let startTime = 0;
 let request = 0;
 
 export const isPlaying = () => status === 'playing';
+/** Also true while the sound is still loading. */
+export const isPlayWanted = () => isPlaying() || status === 'loading';
 
 function setStatus(newStatus) {
   status = newStatus;
@@ -91,7 +93,7 @@ export function loopPosition() {
 
 export function setUpPlayer() {
   byId('play').addEventListener('click', () => {
-    if (status === 'playing' || status === 'loading') stopPlaying();
+    if (isPlayWanted()) stopPlaying();
     else startPlaying();
   });
   document.addEventListener('visibilitychange', () => {

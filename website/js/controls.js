@@ -6,7 +6,7 @@ import { savePalette, saveChoices } from './saved-choices.js';
 import { audio, crossfadeEffect, setVolume } from './sound/audio-engine.js';
 import { releaseAllNotes } from './sound/held-notes.js';
 import { applyPreset, leaveInstrument, loadInstrument } from './sound/instrument.js';
-import { isPlaying, startPlaying } from './sound/player.js';
+import { isPlayWanted, startPlaying } from './sound/player.js';
 import { nudgeStar } from './star/star-motion.js';
 import { currentDemo, isInstrumentChosen, state } from './state.js';
 import { applyPalette } from './theme.js';
@@ -15,7 +15,7 @@ import { applyPalette } from './theme.js';
 export function chooseDemo(
   pluginIndex,
   demoIndex = state.demoIndexes[pluginIndex],
-  shouldPlay = isPlaying(),
+  shouldPlay = isPlayWanted(),
 ) {
   const isNewPlugin = pluginIndex !== state.pluginIndex;
   const isNewDemo = isNewPlugin || demoIndex !== state.demoIndexes[pluginIndex];
@@ -23,8 +23,8 @@ export function chooseDemo(
 
   state.pluginIndex = pluginIndex;
   state.demoIndexes[pluginIndex] = demoIndex;
-  if (isInstrumentChosen() && isNewDemo) applyPreset(currentDemo());
   if (isNewPlugin) leaveInstrument();
+  if (isInstrumentChosen() && isNewDemo) applyPreset(currentDemo());
 
   showPlayer();
   if (isNewPlugin || isInstrumentChosen()) showInstrument();
@@ -32,7 +32,7 @@ export function chooseDemo(
   if (isInstrumentChosen() && audio) loadInstrument().catch(() => {});
   saveChoices();
 
-  if (isNewDemo || shouldPlay !== isPlaying()) {
+  if (isNewDemo || shouldPlay !== isPlayWanted()) {
     crossfadeEffect();
     if (shouldPlay) startPlaying();
   }

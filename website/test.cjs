@@ -141,10 +141,181 @@ async function checkSound(browser) {
   await page.close();
 }
 
+/** Plays each instrument's first example, then all the keys at once, in its own page. */
+async function checkEveryInstrument(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  const instruments = await page.evaluate(() =>
+    DEMOS.flatMap(({ name, type }, index) => (type === 'instrument' ? [{ name, index }] : [])),
+  );
+  await page.close();
+  await Promise.all(instruments.map((instrument) => checkInstrument(browser, instrument)));
+}
+
+async function checkInstrument(browser, { name, index }) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  await page.fill('#vol', '100');
+  await page.click(`[data-p="${index}"]`);
+  await page.click('#play');
+  await page.waitForTimeout(1500);
+  await checkSafelyAudible(page, 3000, `${name} plays its example`);
+  await page.click('#play');
+  await page.waitForTimeout(1500);
+  await checkSilent(page, `${name} is silent after its example`);
+
+  // Some sounds are short, so this listens while the keys go down.
+  await Promise.all([
+    checkSafelyAudible(page, 2500, `${name} with 16 keys at once`),
+    pressEveryKeyRepeatedly(page),
+  ]);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.waitForTimeout(1000);
+  await checkSilent(page, `${name} is silent when the page loses focus`);
+  await page.close();
+}
+
+async function checkComingBackToAnInstrument(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  for (const plugin of [1, 3, 1]) {
+    await page.keyboard.up('KeyG');
+    await page.click(`[data-p="${plugin}"]`);
+    await page.keyboard.down('KeyG');
+    await page.waitForTimeout(2000);
+  }
+  await checkSafelyAudible(page, 500, 'an instrument still plays after leaving it and coming back');
+  await page.close();
+}
+
+/** Records each message to an instrument, with the time it was sent. Runs in the page. */
+function recordMessages() {
+  window.messages = [];
+  const postMessage = MessagePort.prototype.postMessage;
+  MessagePort.prototype.postMessage = function (message, ...rest) {
+    window.messages.push({ ...message, sentAt: window.pageAudioTime?.() });
+    return postMessage.call(this, message, ...rest);
+  };
+  const NativeContext = window.AudioContext;
+  window.AudioContext = class extends NativeContext {
+    constructor(...options) {
+      super(...options);
+      window.pageAudioTime = () => this.currentTime;
+    }
+  };
+}
+
+async function checkChangingPresetWhilePlaying(browser) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await page.addInitScript(recordMessages);
+  await page.goto(url);
+  await page.click('[data-p="3"]');
+  await page.click('#play');
+  await page.waitForTimeout(2000);
+  await page.evaluate(() => {
+    window.messages = [];
+  });
+  await page.click('label[for="d2"]');
+  await page.waitForTimeout(1000);
+  const { messages, bpm } = await page.evaluate(() => ({
+    messages: window.messages,
+    bpm: DEMOS[3].demos[2].bpm,
+  }));
+  const tempo = messages.find((message) => message.type === 'transport');
+  check(tempo?.bpm === bpm, "a preset sets the example's tempo");
+  const silenced = messages.find((message) => message.type === 'panic');
+  const firstNote = messages.find((message) => message.type === 'on');
+  // Beat Keys only starts its bar again after a gap longer than this.
+  check(firstNote.time - silenced.sentAt > 0.12, 'a new preset starts Beat Keys on the first beat');
+
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  const label = await page.textContent('#play');
+  check(label.trim() === 'Play', 'an example stops when the page loses focus');
+  await page.close();
+}
+
+async function checkMovingTheKeyboard(browser) {
+  const page = await openPage(browser, SCREENS[0]);
+  const firstKey = () => page.getAttribute('#kb button', 'data-n');
+  await page.click('[data-p="3"]');
+  await page.click('#higher');
+  const [first, label] = [await firstKey(), await page.textContent('#kb button span')];
+  check(first === '72' && label === 'Fill', 'a phone can reach the higher keys');
+  await page.click('[data-p="5"]');
+  check((await firstKey()) === '48', 'the keyboard starts at the lowest notes of the preset');
+
+  const playLabel = async () => (await page.textContent('#play')).trim();
+  const playExample = async () => {
+    await page.click('#play');
+    await page.waitForFunction(() => document.getElementById('play').innerText.includes('Stop'));
+  };
+  await playExample();
+  await page.click('#higher');
+  check((await playLabel()) === 'Play', 'moving the keyboard stops the example');
+  await playExample();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(300);
+  check((await playLabel()) === 'Play', 'turning a phone stops the example');
+  await page.close();
+}
+
+/** Makes requests for matching files wait. Returns a function that lets them through. */
+async function holdRequests(page, pattern) {
+  let release;
+  const released = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route(pattern, async (route) => {
+    await released;
+    await route.continue();
+  });
+  return release;
+}
+
+async function checkChangingPluginWhileLoading(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  const requested = [];
+  page.on('request', (request) => requested.push(request.url()));
+  const release = await holdRequests(page, '**/audio/dotto-*.mp3');
+  await page.click('#play');
+  await page.click('[data-p="2"]');
+  release();
+  await page.waitForTimeout(2000);
+  const isRightClip = requested.some((address) => address.includes('/audio/halfspeed-'));
+  check(isRightClip, 'changing plugin while a clip loads plays the new clip');
+  await page.close();
+}
+
+async function checkKeyWhilePlayLoads(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  await page.click('[data-p="1"]');
+  const release = await holdRequests(page, '**/easychords.wasm');
+  await page.click('#play');
+  await page.keyboard.down('KeyG');
+  release();
+  await page.waitForTimeout(1500);
+  const label = await page.textContent('#play');
+  check(label.trim() === 'Play', 'pressing a key while Play loads cancels Play');
+  await page.close();
+}
+
+async function checkNoLateNote(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  await page.click('[data-p="1"]');
+  const release = await holdRequests(page, '**/easychords.wasm');
+  const requested = page.waitForRequest('**/easychords.wasm');
+  const loaded = page.waitForResponse('**/easychords.wasm');
+  await page.keyboard.down('KeyG');
+  await requested;
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  release();
+  await loaded;
+  const { peak } = await listen(page, 3000);
+  check(peak < SILENT_PEAK, 'a note still loading when the page loses focus is never played');
+  await page.close();
+}
+
 async function checkSoundFilesLoad(page) {
   const { count, missing } = await page.evaluate(async () => {
     const demos = DEMOS.flatMap((plugin) => plugin.demos);
-    const clips = demos.flatMap((demo) => [demo.on, demo.off]).filter(Boolean);
+    const clips = demos.flatMap((demo) => [demo.on, demo.off]).filter((clip) => clip?.f);
     const instruments = Object.values(INSTRUMENTS);
     const files = [
       ...new Set(clips.map((clip) => `audio/${clip.f}`)),
@@ -228,11 +399,18 @@ async function main() {
   const browser = await chromium.launch(BROWSER_OPTIONS);
   await Promise.all([
     ...SCREENS.map((screen) => checkFits(browser, screen)),
-    checkSound(browser),
-    checkNotesEnd(browser),
+    checkComingBackToAnInstrument(browser),
+    checkChangingPluginWhileLoading(browser),
+    checkChangingPresetWhilePlaying(browser),
+    checkMovingTheKeyboard(browser),
+    checkNoLateNote(browser),
+    checkKeyWhilePlayLoads(browser),
     checkCursors(browser),
     checkPicker(browser, url, check),
   ]);
+  // Apart from the rest, because sound breaks up when the computer is too busy.
+  await Promise.all([checkSound(browser), checkNotesEnd(browser)]);
+  await checkEveryInstrument(browser);
   await browser.close();
   if (failures.length) {
     console.log(failures.length, 'problems');

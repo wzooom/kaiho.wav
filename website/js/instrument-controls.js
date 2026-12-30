@@ -1,6 +1,6 @@
 // The controls of an instrument, drawn from the parameter list in its sound code.
 import { byId, escapeHtml } from './dom.js';
-import { drawKeyboard } from './keyboard.js';
+import { drawKeyboard, resetKeyboard } from './keyboard.js';
 import { saveChoices } from './saved-choices.js';
 import {
   currentInstrument,
@@ -45,7 +45,7 @@ export function showInstrument() {
       return otherControl(parameter, index);
     })
     .join('');
-  drawKeyboard();
+  resetKeyboard();
 }
 
 const mainControl = (parameter, index) => `
@@ -91,8 +91,8 @@ function changeParameter({ target: input }) {
   const value = readInput(parameter, input);
   setParameter(index, value);
   if (parameter.kind === 'knob') byId(`o${index}`).textContent = valueText(parameter, value);
-  // The visitor's own choices, such as key and scale, change what is written on the keys.
-  else if (parameter.mine) drawKeyboard();
+  // Choices such as key, scale and style change what the keys play.
+  else if (parameter.mine || parameter.kind === 'choice') drawKeyboard();
   // Give the computer keys back to the keyboard.
   if (parameter.kind === 'choice') input.blur();
   saveChoices();
