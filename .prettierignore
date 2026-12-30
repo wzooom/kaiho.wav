@@ -3,6 +3,7 @@ website/demos.js
 website/instruments.js
 website/public/
 clips/
+plugins/*/demos.json
 iPlug2/
 build/
 out/

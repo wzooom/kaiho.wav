@@ -10,44 +10,126 @@
 //      preset leaves the params marked mine (key, scale) as they are, like the plugin does.
 // Out: ready {name, version, instrument, params, presets, ...}; params {values} after a preset;
 //      chord {key, notes} with the notes a key press really played, for plugins that make chords.
-const ON = 0, OFF = 1, CONTROL = 3, ALL_SOUND_OFF = 120;
+
+// These match gs::NoteEvent::Type.
+const NOTE_ON = 0;
+const NOTE_OFF = 1;
+const CONTROL = 3;
+
+const ALL_SOUND_OFF = 120;
+const DEFAULT_VELOCITY = 0.8;
+
+// The sound code never uses the system functions its compiler lists, so they do nothing here.
+function stubImports(module) {
+  const imports = {};
+  for (const { module: group, name } of WebAssembly.Module.imports(module)) {
+    imports[group] ||= {};
+    imports[group][name] = () => 0;
+  }
+  return imports;
+}
+
+// tools/web.py stores the plugin's name, knobs and presets inside the wasm file. They are plain
+// ASCII, and audio threads have no TextDecoder.
+function readInfo(module) {
+  const [section] = WebAssembly.Module.customSections(module, 'kaiho');
+  let text = '';
+  for (const byte of new Uint8Array(section)) text += String.fromCharCode(byte);
+  return JSON.parse(text);
+}
+
 class KaihoPlugin extends AudioWorkletProcessor {
   constructor({ processorOptions: { wasm } }) {
     super();
-    const module = new WebAssembly.Module(wasm), imports = {};
-    for (const i of WebAssembly.Module.imports(module)) (imports[i.module] ||= {})[i.name] = () => 0;
-    const x = this.x = new WebAssembly.Instance(module, imports).exports;
-    x._initialize?.(); x.init(sampleRate);
-    let text = ''; for (const c of new Uint8Array(WebAssembly.Module.customSections(module, 'kaiho')[0])) text += String.fromCharCode(c);
-    this.info = JSON.parse(text); this.queue = [];
-    this.port.onmessage = ({ data: m }) => {
-      if (m.type === 'on' || m.type === 'off') {
-        const at = Number.isFinite(m.time) ? m.time * sampleRate : 0; let i = this.queue.length;
-        while (i && this.queue[i - 1].at > at) i--;
-        this.queue.splice(i, 0, { at, on: m.type === 'on', note: m.note, vel: m.vel ?? 0.8 });
-      }
-      else if (m.type === 'param') x.setParam(m.index, m.value);
-      else if (m.type === 'preset') { x.choosePreset(m.index); this.port.postMessage({ type: 'params', values: this.info.params.map((_, i) => x.getParam(i)) }); }
-      else if (m.type === 'panic') { this.queue = []; x.event(CONTROL, ALL_SOUND_OFF, 0, 0); }
-      else if (m.type === 'transport') x.setTransport(m.bpm, m.beat, m.playing ? 1 : 0);
-    };
+    const module = new WebAssembly.Module(wasm);
+    this.plugin = new WebAssembly.Instance(module, stubImports(module)).exports;
+    this.plugin._initialize?.();
+    this.plugin.init(sampleRate);
+
+    this.info = readInfo(module);
+    this.queue = []; // notes still to be played, in time order
+    this.port.onmessage = ({ data }) => this.receive(data);
     this.port.postMessage({ type: 'ready', ...this.info });
   }
-  process([input], [out]) {
-    const n = out[0].length, x = this.x; let key = -1;
-    while (this.queue.length && this.queue[0].at < currentFrame + n) {
-      const e = this.queue.shift(); x.event(e.on ? ON : OFF, e.note, e.on ? e.vel : 0, Math.max(0, Math.round(e.at - currentFrame)));
-      if (e.on) key = e.note;
+
+  receive(message) {
+    switch (message.type) {
+      case 'on':
+      case 'off':
+        this.queueNote(message);
+        break;
+      case 'param':
+        this.plugin.setParam(message.index, message.value);
+        break;
+      case 'preset':
+        this.choosePreset(message.index);
+        break;
+      case 'panic':
+        this.queue = [];
+        this.plugin.event(CONTROL, ALL_SOUND_OFF, 0, 0);
+        break;
+      case 'transport':
+        this.plugin.setTransport(message.bpm, message.beat, message.playing ? 1 : 0);
+        break;
     }
-    for (let c = 0; c < 2; c++) {
-      const src = input?.[c] || input?.[0], dst = new Float32Array(x.memory.buffer, x.input(c), n);
-      if (src) dst.set(src); else dst.fill(0);
-    }
-    x.process(n);
-    for (let c = 0; c < out.length; c++) out[c].set(new Float32Array(x.memory.buffer, x.output(c), n));
-    const count = key < 0 ? 0 : x.chordNote(-1);
-    if (count) { const notes = Array.from({ length: count }, (_, i) => x.chordNote(i)); this.port.postMessage({ type: 'chord', key, notes }); }
+  }
+
+  queueNote({ type, note, vel, time }) {
+    const frame = Number.isFinite(time) ? time * sampleRate : 0;
+    let place = this.queue.length;
+    while (place > 0 && this.queue[place - 1].frame > frame) place--;
+    this.queue.splice(place, 0, { frame, isOn: type === 'on', note, vel: vel ?? DEFAULT_VELOCITY });
+  }
+
+  choosePreset(index) {
+    this.plugin.choosePreset(index);
+    const values = this.info.params.map((_, i) => this.plugin.getParam(i));
+    this.port.postMessage({ type: 'params', values });
+  }
+
+  process([input], [output]) {
+    const frames = output[0].length;
+    const pressedKey = this.sendNotes(frames);
+    this.copyInput(input, frames);
+    this.plugin.process(frames);
+    output.forEach((channel, i) => channel.set(this.samplesAt(this.plugin.output(i), frames)));
+    if (pressedKey !== null) this.reportChord(pressedKey);
     return true;
   }
+
+  // Hands over the notes due in this block. Returns the last key pressed, or null.
+  sendNotes(frames) {
+    let pressedKey = null;
+    while (this.queue.length > 0 && this.queue[0].frame < currentFrame + frames) {
+      const { frame, isOn, note, vel } = this.queue.shift();
+      const offset = Math.max(0, Math.round(frame - currentFrame));
+      this.plugin.event(isOn ? NOTE_ON : NOTE_OFF, note, isOn ? vel : 0, offset);
+      if (isOn) pressedKey = note;
+    }
+    return pressedKey;
+  }
+
+  copyInput(input, frames) {
+    for (let channel = 0; channel < 2; channel++) {
+      const target = this.samplesAt(this.plugin.input(channel), frames);
+      const source = input?.[channel] || input?.[0]; // mono goes to both sides
+      if (source) target.set(source);
+      else target.fill(0);
+    }
+  }
+
+  // A view of the plugin's memory. It is made afresh each time, because growing the memory would
+  // leave an old view empty.
+  samplesAt(address, frames) {
+    return new Float32Array(this.plugin.memory.buffer, address, frames);
+  }
+
+  reportChord(key) {
+    const count = this.plugin.chordNote(-1);
+    if (count === 0) return;
+    const notes = Array.from({ length: count }, (_, i) => this.plugin.chordNote(i));
+    this.port.postMessage({ type: 'chord', key, notes });
+  }
 }
+
 registerProcessor('kaiho-plugin', KaihoPlugin);

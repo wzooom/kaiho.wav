@@ -1,37 +1,155 @@
 // Checks a browser build against the normal one, preset by preset. Run by tools/web.py.
+// Usage: node tools/web_check.mjs <Name> <renderer built from tools/render.cpp>
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-const [name, render] = process.argv.slice(2), low = name.toLowerCase(), sr = 44100, bpm = 120, N = sr * 4;
-const bytes = readFileSync(`out/web/${low}.wasm`);
-const module = new WebAssembly.Module(bytes), info = JSON.parse(String.fromCharCode(...new Uint8Array(WebAssembly.Module.customSections(module, 'kaiho')[0]))), imports = {};
-for (const i of WebAssembly.Module.imports(module)) (imports[i.module] ||= {})[i.name] = () => 0;
-const input = new Float32Array(N * 2);   // a chord with a beat to it, for effects
-for (let i = 0; i < N; i++) { const t = i / sr, a = 0.12 * Math.exp(-3 * (t % 0.5)); input[2 * i] = a * (Math.sin(1382.3 * t) + Math.sin(1741.5 * t)); input[2 * i + 1] = a * (Math.sin(1382.3 * t) + Math.sin(2073.5 * t)); }
-const inFile = `out/bin/web-${low}-in.f32`, outFile = `out/bin/web-${low}-out.f32`; writeFileSync(inFile, new Uint8Array(input.buffer));
-let worst = -Infinity, loudest = 0, slowest = 0;
-info.presets.forEach((p, k) => {
-  const x = new WebAssembly.Instance(module, imports).exports; x._initialize?.(); x.init(sr);
-  p.values.forEach((v, i) => x.setParam(i, v)); x.setTransport(bpm, 0, 1);
-  const notes = [60, 69], got = new Float32Array(N * 2); let t0 = performance.now();
-  for (let pos = 0; pos < N; pos += 128) {
-    const n = Math.min(128, N - pos);
-    // The 'onefinger' riff in tools/render.cpp: a note each bar of 2 s, held for 1.9 s.
-    if (info.instrument) notes.forEach((m, b) => { const on = b * 2 * sr, off = Math.round((b * 2 + 1.9) * sr); if (on >= pos && on < pos + n) x.event(0, m, 0.8, on - pos); if (off >= pos && off < pos + n) x.event(1, m, 0, off - pos); });
-    go(pos, n);
+
+const SAMPLE_RATE = 44100;
+const BPM = 120;
+const SECONDS = 4;
+const FRAMES = SAMPLE_RATE * SECONDS;
+const BROWSER_BLOCK = 128;
+const SKIPPED_SECONDS = 0.03; // the limiter in the browser build fades in over the first 20 ms
+
+const MAX_DIFFERENCE_DB = -60;
+const MAX_PEAK = 0.99;
+
+const NOTE_ON = 0;
+const NOTE_OFF = 1;
+// The 'onefinger' riff in tools/render.cpp: a note each bar of 2 s, held for 1.9 s.
+const RIFF_NOTES = [60, 69];
+const RIFF_BEATS = 8;
+const BAR_SECONDS = 2;
+const NOTE_SECONDS = 1.9;
+
+const [name, renderer] = process.argv.slice(2);
+const lowName = name.toLowerCase();
+const inFile = `out/bin/web-${lowName}-in.f32`;
+const outFile = `out/bin/web-${lowName}-out.f32`;
+
+const wasmBytes = readFileSync(`out/web/${lowName}.wasm`);
+const wasmModule = new WebAssembly.Module(wasmBytes);
+
+function readInfo() {
+  const [section] = WebAssembly.Module.customSections(wasmModule, 'kaiho');
+  return JSON.parse(String.fromCharCode(...new Uint8Array(section)));
+}
+
+// The build asks for a few system calls it never needs while playing.
+function emptyImports() {
+  const imports = {};
+  for (const wanted of WebAssembly.Module.imports(wasmModule)) {
+    imports[wanted.module] ||= {};
+    imports[wanted.module][wanted.name] = () => 0;
   }
-  function go(pos, n) {
-    for (let c = 0; c < 2; c++) { const f = new Float32Array(x.memory.buffer, x.input(c), n); for (let i = 0; i < n; i++) f[i] = input[2 * (pos + i) + c]; }
-    x.process(n);
-    for (let c = 0; c < 2; c++) { const f = new Float32Array(x.memory.buffer, x.output(c), n); for (let i = 0; i < n; i++) got[2 * (pos + i) + c] = f[i]; }
+  return imports;
+}
+
+// A chord with a beat to it, for effects. Left and right take turns in the array, frame by frame.
+function makeInput() {
+  const input = new Float32Array(FRAMES * 2);
+  for (let i = 0; i < FRAMES; i++) {
+    const t = i / SAMPLE_RATE;
+    const level = 0.12 * Math.exp(-3 * (t % 0.5));
+    input[2 * i] = level * (Math.sin(1382.3 * t) + Math.sin(1741.5 * t));
+    input[2 * i + 1] = level * (Math.sin(1382.3 * t) + Math.sin(2073.5 * t));
   }
-  slowest = Math.max(slowest, (performance.now() - t0) / (N / sr * 10));
-  execFileSync(render, [String(k), String(bpm), outFile, ...(info.instrument ? ['riff:onefinger', '8'] : [inFile])]);
-  const b = readFileSync(outFile), want = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
-  let d = 0, s = 0, g = 0;
-  for (let i = 2 * 0.03 * sr; i < N * 2; i++) { d += (got[i] - want[i]) ** 2; s += want[i] ** 2; g += got[i] ** 2; loudest = Math.max(loudest, Math.abs(got[i])); }   // skips the limiter's 20 ms fade in
-  if (!(s > 0 && g > 0)) { console.error(`${name}, ${p.name}: silent`); process.exit(1); }
-  worst = Math.max(worst, 10 * Math.log10(d / s + 1e-20));
+  return input;
+}
+
+function startPlugin(preset) {
+  const plugin = new WebAssembly.Instance(wasmModule, emptyImports()).exports;
+  plugin._initialize?.();
+  plugin.init(SAMPLE_RATE);
+  preset.values.forEach((value, i) => plugin.setParam(i, value));
+  plugin.setTransport(BPM, 0, 1);
+  return plugin;
+}
+
+function sendNotes(plugin, start, frames) {
+  const isInBlock = (frame) => frame >= start && frame < start + frames;
+  RIFF_NOTES.forEach((note, bar) => {
+    const on = bar * BAR_SECONDS * SAMPLE_RATE;
+    const off = Math.round((bar * BAR_SECONDS + NOTE_SECONDS) * SAMPLE_RATE);
+    if (isInBlock(on)) plugin.event(NOTE_ON, note, 0.8, on - start);
+    if (isInBlock(off)) plugin.event(NOTE_OFF, note, 0, off - start);
+  });
+}
+
+function processBlock(plugin, input, output, start, frames) {
+  for (let c = 0; c < 2; c++) {
+    const channel = new Float32Array(plugin.memory.buffer, plugin.input(c), frames);
+    for (let i = 0; i < frames; i++) channel[i] = input[2 * (start + i) + c];
+  }
+  plugin.process(frames);
+  for (let c = 0; c < 2; c++) {
+    const channel = new Float32Array(plugin.memory.buffer, plugin.output(c), frames);
+    for (let i = 0; i < frames; i++) output[2 * (start + i) + c] = channel[i];
+  }
+}
+
+// Returns the sound, and the percentage of one core it took.
+function playInBrowserBuild(preset, input, isInstrument) {
+  const plugin = startPlugin(preset);
+  const output = new Float32Array(FRAMES * 2);
+  const startTime = performance.now();
+  for (let start = 0; start < FRAMES; start += BROWSER_BLOCK) {
+    const frames = Math.min(BROWSER_BLOCK, FRAMES - start);
+    if (isInstrument) sendNotes(plugin, start, frames);
+    processBlock(plugin, input, output, start, frames);
+  }
+  const load = (performance.now() - startTime) / (SECONDS * 10);
+  return { output, load };
+}
+
+function playInNormalBuild(presetIndex, isInstrument) {
+  const source = isInstrument ? ['riff:onefinger', String(RIFF_BEATS)] : [inFile];
+  execFileSync(renderer, [String(presetIndex), String(BPM), outFile, ...source]);
+  return new Float32Array(new Uint8Array(readFileSync(outFile)).buffer);
+}
+
+function compare(output, expected) {
+  let differenceEnergy = 0;
+  let expectedEnergy = 0;
+  let outputEnergy = 0;
+  let peak = 0;
+  for (let i = 2 * SKIPPED_SECONDS * SAMPLE_RATE; i < output.length; i++) {
+    differenceEnergy += (output[i] - expected[i]) ** 2;
+    expectedEnergy += expected[i] ** 2;
+    outputEnergy += output[i] ** 2;
+    peak = Math.max(peak, Math.abs(output[i]));
+  }
+  const isHeard = expectedEnergy > 0 && outputEnergy > 0;
+  const differenceDb = 10 * Math.log10(differenceEnergy / expectedEnergy + 1e-20);
+  return { isHeard, differenceDb, peak };
+}
+
+const info = readInfo();
+const input = makeInput();
+writeFileSync(inFile, new Uint8Array(input.buffer));
+
+let worstDb = -Infinity;
+let loudest = 0;
+let highestLoad = 0;
+info.presets.forEach((preset, index) => {
+  const { output, load } = playInBrowserBuild(preset, input, info.instrument);
+  const { isHeard, differenceDb, peak } = compare(
+    output,
+    playInNormalBuild(index, info.instrument),
+  );
+  if (!isHeard) {
+    console.error(`${name}, ${preset.name}: silent`);
+    process.exit(1);
+  }
+  worstDb = Math.max(worstDb, differenceDb);
+  loudest = Math.max(loudest, peak);
+  highestLoad = Math.max(highestLoad, load);
 });
-const ok = worst < -60 && loudest <= 0.99;
-console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: browser build within ${worst.toFixed(0)} dB of the plugin, peak ${loudest.toFixed(2)}, ${slowest.toFixed(1)}% of one core, ${(bytes.length / 1024).toFixed(0)} KB`);
+
+const ok = worstDb < MAX_DIFFERENCE_DB && loudest <= MAX_PEAK;
+const kilobytes = wasmBytes.length / 1024;
+console.log(
+  `${ok ? 'ok  ' : 'FAIL'} ${name}: browser build within ${worstDb.toFixed(0)} dB of the plugin, ` +
+    `peak ${loudest.toFixed(2)}, ${highestLoad.toFixed(1)}% of one core, ` +
+    `${kilobytes.toFixed(0)} KB`,
+);
 process.exit(ok ? 0 : 1);

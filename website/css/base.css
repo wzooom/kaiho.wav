@@ -1,0 +1,159 @@
+/* Colours, type and layout shared by every part of the page. */
+
+/* Registering the background colours lets the browser fade between them. */
+@property --g0 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fff;
+}
+@property --g1 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fff;
+}
+@property --g2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fff;
+}
+@property --g3 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fff;
+}
+
+/* js/theme.js replaces these with the chosen palette from js/palettes.js. */
+:root {
+  --ink: #0d1c42;
+  --deep: #6c2768;
+  --v0: #b950b2;
+  --v1: #0b90a2;
+  --tint: #fee6fb;
+  --black: 'Jacquard 24', 'UnifrakturCook', 'Old English Text MT', serif;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 72px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  --g0: #fff4f3;
+  --g1: #fee6fb;
+  --g2: #e5edfe;
+  --g3: #def9fe;
+  color-scheme: light;
+  margin: 0;
+  background: var(--g0);
+  color: var(--ink);
+  font:
+    17px/1.5 'Host Grotesk',
+    system-ui,
+    sans-serif;
+  overflow-x: clip;
+  transition:
+    --g0 0.8s,
+    --g1 0.8s,
+    --g2 0.8s,
+    --g3 0.8s;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--black);
+  font-weight: 400;
+  margin: 0;
+  line-height: 0.86;
+}
+
+h2 {
+  font-size: clamp(60px, 10vw, 148px);
+}
+
+p {
+  margin: 0;
+}
+
+.band {
+  padding: clamp(48px, 7vw, 104px) max(4vw, 16px);
+}
+
+/* The heading and introduction at the top of a section. */
+.lead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+  gap: 20px 40px;
+  align-items: end;
+  margin-bottom: clamp(28px, 4vw, 56px);
+}
+
+.plug button,
+.path button {
+  min-height: 46px;
+  margin-top: 18px;
+  padding: 0 20px;
+  border: 2px solid var(--ink);
+  background: var(--ink);
+  color: #fff;
+  font-weight: 700;
+}
+.plug button:hover,
+.path button:hover {
+  background: #fff;
+  color: var(--ink);
+}
+
+/* Sparkles behind the pointer, drawn over everything. */
+#trail {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 9;
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: 16px;
+  }
+  .lead {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::after {
+    transition: none !important;
+  }
+}

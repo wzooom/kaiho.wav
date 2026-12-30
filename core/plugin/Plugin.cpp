@@ -5,82 +5,172 @@
 using namespace iplug;
 static_assert(std::is_same<iplug::sample, gs::sample>::value, "build with double samples");
 
-PLUG_CLASS_NAME::PLUG_CLASS_NAME(const InstanceInfo& info) : iplug::Plugin(info, MakeConfig(kNumParams, 1)) {
-  for (int i = 0; i < kNumParams; ++i) {
-    const gs::Param& p = PluginDSP::kParams[i];
-    if (p.kind == gs::Param::Switch) GetParam(i)->InitBool(p.name, p.def >= 0.5, "", 0, "", "Off", "On");
-    else if (p.kind == gs::Param::Choice) {
-      GetParam(i)->InitEnum(p.name, int(p.def), p.nChoices);
-      for (int c = 0; c < p.nChoices; ++c) GetParam(i)->SetDisplayText(c, p.choices[c]);
-    } else {
-      const double range = p.max - p.min, step = range > 500 ? 1 : range > 50 ? 0.1 : 0.01;
-      GetParam(i)->InitDouble(p.name, p.def, p.min, p.max, step, p.unit, 0, "", IParam::ShapePowCurve(p.skew));
-    }
-  }
+PLUG_CLASS_NAME::PLUG_CLASS_NAME(const InstanceInfo& info)
+    : iplug::Plugin(info, MakeConfig(kNumParams, 1)) {
+  for (int i = 0; i < kNumParams; ++i)
+    addParam(i);
   MakeDefaultPreset("Default");
 #if IPLUG_EDITOR
-  mMakeGraphicsFunc = [&]() { return MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS, GetScaleForScreen(PLUG_WIDTH, PLUG_HEIGHT)); };
-  mLayoutFunc = [&](igraphics::IGraphics* g) { layoutWindow(*this, g); };
+  mMakeGraphicsFunc = [&]() {
+    const float scale = GetScaleForScreen(PLUG_WIDTH, PLUG_HEIGHT);
+    return MakeGraphics(*this, PLUG_WIDTH, PLUG_HEIGHT, PLUG_FPS, scale);
+  };
+  mLayoutFunc = [&](igraphics::IGraphics* graphics) { layoutWindow(*this, graphics); };
 #endif
 }
 
+void PLUG_CLASS_NAME::addParam(int index) {
+  const gs::Param& p = PluginDSP::kParams[index];
+  IParam* param = GetParam(index);
+  switch (p.kind) {
+    case gs::Param::Switch:
+      param->InitBool(p.name, p.def >= 0.5, "", 0, "", "Off", "On");
+      break;
+    case gs::Param::Choice:
+      param->InitEnum(p.name, int(p.def), p.nChoices);
+      for (int i = 0; i < p.nChoices; ++i)
+        param->SetDisplayText(i, p.choices[i]);
+      break;
+    case gs::Param::Knob: {
+      const double range = p.max - p.min;
+      double step = 0.01;
+      if (range > 50)
+        step = 0.1;
+      if (range > 500)
+        step = 1;
+      param->InitDouble(p.name, p.def, p.min, p.max, step, p.unit, 0, "",
+                        IParam::ShapePowCurve(p.skew));
+      break;
+    }
+  }
+}
+
 void PLUG_CLASS_NAME::OnReset() {
-  mRate = GetSampleRate(); mBlock = std::max(1, GetBlockSize());
-  mDSP.reset(mRate, mBlock); mGuard.reset(mRate); mNumEvents = 0; mHead = -1.f;
+  mSampleRate = GetSampleRate();
+  mMaxBlock = std::max(1, GetBlockSize());
+  mDSP.reset(mSampleRate, mMaxBlock);
+  mGuard.reset(mSampleRate);
+  mNumEvents = 0;
+  mPlayhead = -1.f;
 }
 
 void PLUG_CLASS_NAME::ProcessMidiMsg(const IMidiMsg& msg) {
-  if (mNumEvents >= kMaxEvents) return;
-  gs::NoteEvent e; e.offset = msg.mOffset; e.note = msg.NoteNumber();
+  gs::NoteEvent event;
+  event.offset = msg.mOffset;
   switch (msg.StatusMsg()) {
-    case IMidiMsg::kNoteOn: e.type = msg.Velocity() > 0 ? gs::NoteEvent::On : gs::NoteEvent::Off; e.value = msg.Velocity() / 127.0; break;
-    case IMidiMsg::kNoteOff: e.type = gs::NoteEvent::Off; break;
-    case IMidiMsg::kPitchWheel: e.type = gs::NoteEvent::Bend; e.note = 0; e.value = msg.PitchWheel(); break;
-    case IMidiMsg::kControlChange: e.type = gs::NoteEvent::Control; e.note = msg.mData1; e.value = msg.mData2 / 127.0; break;
-    default: return;
+    case IMidiMsg::kNoteOn:
+      event.type = msg.Velocity() > 0 ? gs::NoteEvent::On : gs::NoteEvent::Off;
+      event.note = msg.NoteNumber();
+      event.value = msg.Velocity() / 127.0;
+      break;
+    case IMidiMsg::kNoteOff:
+      event.type = gs::NoteEvent::Off;
+      event.note = msg.NoteNumber();
+      break;
+    case IMidiMsg::kPitchWheel:
+      event.type = gs::NoteEvent::Bend;
+      event.value = msg.PitchWheel();
+      break;
+    case IMidiMsg::kControlChange:
+      event.type = gs::NoteEvent::Control;
+      event.note = msg.mData1;
+      event.value = msg.mData2 / 127.0;
+      break;
+    default:
+      return;
   }
-  int i = mNumEvents++;                       // keep them in time order
-  for (; i > 0 && mEvents[i - 1].offset > e.offset; --i) mEvents[i] = mEvents[i - 1];
-  mEvents[i] = e;
+  addEvent(event);
+}
+
+// Hosts may send events out of order, and the sound code needs them sorted by time.
+void PLUG_CLASS_NAME::addEvent(const gs::NoteEvent& event) {
+  if (mNumEvents >= kMaxEvents)
+    return;
+  int place = mNumEvents;
+  while (place > 0 && mEvents[place - 1].offset > event.offset) {
+    mEvents[place] = mEvents[place - 1];
+    --place;
+  }
+  mEvents[place] = event;
+  ++mNumEvents;
 }
 
 void PLUG_CLASS_NAME::ProcessBlock(iplug::sample** inputs, iplug::sample** outputs, int nFrames) {
-  const int nOut = std::min(2, NOutChansConnected()), nIn = std::min(2, NInChansConnected());
-  if (nFrames < 1 || nOut < 1) return;
-  if (mRate <= 0) { for (int c = 0; c < nOut; ++c) std::fill_n(outputs[c], nFrames, 0.0); return; }
+  const int channels = std::min(2, NOutChansConnected());
+  if (nFrames < 1 || channels < 1)
+    return;
+  if (mSampleRate <= 0) {
+    for (int c = 0; c < channels; ++c)
+      std::fill_n(outputs[c], nFrames, 0.0);
+    return;
+  }
 
-  const gs::sample* in[2] = {inputs[0], nIn > 1 ? inputs[1] : inputs[0]};
   double params[kNumParams];
-  for (int i = 0; i < kNumParams; ++i) params[i] = GetParam(i)->Value();
-  for (int i = 0; i < mNumEvents; ++i) mEvents[i].offset = std::clamp(mEvents[i].offset, 0, nFrames - 1);
+  for (int i = 0; i < kNumParams; ++i)
+    params[i] = GetParam(i)->Value();
+  for (int i = 0; i < mNumEvents; ++i) {
+    mEvents[i].offset = std::clamp(mEvents[i].offset, 0, nFrames - 1);
+  }
 
-  const gs::Block b{PluginDSP::kInstrument ? nullptr : in, outputs, nOut, nFrames, params, {GetTempo(), GetPPQPos(), GetTransportIsRunning()}, mEvents, mNumEvents};
-  if (!PluginDSP::kInstrument) mGuard.hear(in, nOut, nFrames);
-  mDSP.process(b);
+  gs::Block block{};
+  block.out = outputs;
+  block.channels = channels;
+  block.frames = nFrames;
+  block.params = params;
+  block.transport = {GetTempo(), GetPPQPos(), GetTransportIsRunning()};
+  block.events = mEvents;
+  block.nEvents = mNumEvents;
+
+  const gs::sample* in[2] = {};
+  if (!PluginDSP::kInstrument) {
+    // A mono track feeds both channels of a stereo output.
+    const bool stereoInput = NInChansConnected() > 1;
+    in[0] = inputs[0];
+    in[1] = stereoInput ? inputs[1] : inputs[0];
+    block.in = in;
+    mGuard.hear(in, channels, nFrames);
+  }
+
+  mDSP.process(block);
   mNumEvents = 0;
-  if (!mGuard.process(nullptr, outputs, nOut, nFrames)) mDSP.reset(mRate, mBlock);
-  mHead.store(float(mDSP.playhead()), std::memory_order_relaxed);
+  if (!mGuard.process(nullptr, outputs, channels, nFrames))
+    mDSP.reset(mSampleRate, mMaxBlock);
+  mPlayhead.store(float(mDSP.playhead()), std::memory_order_relaxed);
 }
 
 int PLUG_CLASS_NAME::currentPreset() const {
-  for (int i = 0; i < int(std::size(PluginDSP::kPresets)); ++i) {
-    bool same = true;
-    for (int k = 0; k < kNumParams && same; ++k) {
-      const gs::Param& p = PluginDSP::kParams[k];
-      same = p.mine || std::abs(GetParam(k)->Value() - PluginDSP::kPresets[i].values[k]) < 1e-3 * (p.max - p.min) + 0.051 * (p.kind == gs::Param::Knob && p.max - p.min > 50);
-    }
-    if (same) return i;
+  for (int preset = 0; preset < kNumPresets; ++preset) {
+    if (matchesPreset(preset))
+      return preset;
   }
   return -1;
 }
 
-void PLUG_CLASS_NAME::choosePreset(int i) {
-  for (int k = 0; k < kNumParams; ++k) {
-    if (PluginDSP::kParams[k].mine) continue;
-    const double v = GetParam(k)->ToNormalized(PluginDSP::kPresets[i].values[k]);
-    BeginInformHostOfParamChangeFromUI(k);
-    SendParameterValueFromUI(k, v);
-    EndInformHostOfParamChangeFromUI(k);
-    SendParameterValueFromDelegate(k, v, true);
+bool PLUG_CLASS_NAME::matchesPreset(int preset) const {
+  for (int i = 0; i < kNumParams; ++i) {
+    const gs::Param& p = PluginDSP::kParams[i];
+    if (p.mine)
+      continue;
+    // Close is close enough: hosts may round what they store, and wide knobs move in coarse steps.
+    const double range = p.max - p.min;
+    double tolerance = 1e-3 * range;
+    if (p.kind == gs::Param::Knob && range > 50)
+      tolerance += 0.051;
+    const double difference = GetParam(i)->Value() - PluginDSP::kPresets[preset].values[i];
+    if (std::abs(difference) >= tolerance)
+      return false;
+  }
+  return true;
+}
+
+void PLUG_CLASS_NAME::choosePreset(int preset) {
+  for (int i = 0; i < kNumParams; ++i) {
+    if (PluginDSP::kParams[i].mine)
+      continue;
+    const double value = GetParam(i)->ToNormalized(PluginDSP::kPresets[preset].values[i]);
+    BeginInformHostOfParamChangeFromUI(i);
+    SendParameterValueFromUI(i, value);
+    EndInformHostOfParamChangeFromUI(i);
+    SendParameterValueFromDelegate(i, value, true);
   }
 }

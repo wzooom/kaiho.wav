@@ -1,513 +1,226 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>kaiho.wav</title>
-<meta name="claude:search" content="Interactive website prototype for a free library of GarageBand Audio Unit plugins. A liquid chrome star floats over a pixel-blackletter wordmark; visitors hear before-and-after clips of three plugins, flip each effect on or off, play a chord keyboard, choose presets, tick the plugins to download and spin the star. The page is a pale pixel-dithered gradient with the effect off and floods with flowing color with it on, and a menu switches between four color schemes. Includes the plugin library, a download picker, before-and-after waveforms and Mac install steps. Also a plugin store, landing page, Y2K chrome.">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500;700&family=Jacquard+24&display=swap">
-<style>
-@property --g0{syntax:"<color>";inherits:true;initial-value:#fff}
-@property --g1{syntax:"<color>";inherits:true;initial-value:#fff}
-@property --g2{syntax:"<color>";inherits:true;initial-value:#fff}
-@property --g3{syntax:"<color>";inherits:true;initial-value:#fff}
-:root{--ink:#0d1c42;--deep:#6c2768;--v0:#b950b2;--v1:#0b90a2;--tint:#fee6fb;--black:"Jacquard 24","UnifrakturCook","Old English Text MT",serif}
-*{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth;scroll-padding-top:72px;-webkit-text-size-adjust:100%}
-body{color-scheme:light;margin:0;--g0:#fff4f3;--g1:#fee6fb;--g2:#e5edfe;--g3:#def9fe;background:var(--g0);color:var(--ink);font:17px/1.5 "Host Grotesk",system-ui,sans-serif;overflow-x:clip;transition:--g0 .8s,--g1 .8s,--g2 .8s,--g3 .8s}
-#library{background:linear-gradient(172deg,var(--g0),var(--g1) 45%,var(--g2))}.why{background:linear-gradient(115deg,var(--g3),var(--g2) 50%,var(--g1))}footer{background:var(--g1)}
-a{color:inherit}
-button,input{font:inherit;color:inherit}
-button{cursor:pointer}
-:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
-h1,h2,h3{font-family:var(--black);font-weight:400;margin:0;line-height:.86}
-p{margin:0}
-.band{padding:clamp(48px,7vw,104px) max(4vw,16px)}
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>kaiho.wav</title>
+    <meta
+      name="claude:search"
+      content="Interactive website prototype for a free library of GarageBand Audio Unit plugins. A liquid chrome star floats over a pixel-blackletter wordmark; visitors hear before-and-after clips of three plugins, flip each effect on or off, play a chord keyboard, choose presets, tick the plugins to download and spin the star. The page is a pale pixel-dithered gradient with the effect off and floods with flowing color with it on, and a menu switches between four color schemes. Includes the plugin library, a download picker, before-and-after waveforms and Mac install steps. Also a plugin store, landing page, Y2K chrome."
+    />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500;700&family=Jacquard+24&display=swap"
+    />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/hero.css" />
+    <link rel="stylesheet" href="css/player.css" />
+    <link rel="stylesheet" href="css/instrument.css" />
+    <link rel="stylesheet" href="css/library.css" />
+    <link rel="stylesheet" href="css/picker.css" />
+    <link rel="stylesheet" href="css/install.css" />
+  </head>
+  <body>
+    <header class="hero" id="top">
+      <canvas class="layer" id="rings" aria-hidden="true"></canvas>
+      <h1 class="word" aria-label="kaiho.wav">
+        <span aria-hidden="true">kaiho</span>
+        <span aria-hidden="true">.wav</span>
+      </h1>
+      <canvas class="layer" id="star" aria-hidden="true"></canvas>
+      <nav aria-label="Main">
+        <a href="#top">kaiho.wav</a>
+        <div class="hues" id="hues" role="radiogroup" aria-label="Page colors"></div>
+        <a href="#library">Library</a>
+        <a href="#get">Download</a>
+      </nav>
+      <p class="pitch">
+        Free plugins for the things GarageBand can't do. Press play, then flip the switch.
+      </p>
+      <section class="dock" aria-label="Plugin player">
+        <div class="tabs" id="tabs"></div>
+        <div class="deck">
+          <button id="play" aria-pressed="false">
+            <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M7 3l24 15L7 33z" /></svg>
+            <span>Play</span>
+          </button>
+          <div class="see">
+            <div id="now"></div>
+            <canvas
+              id="scope"
+              role="img"
+              aria-label="Loudness of the clip, with the effect in front of the original"
+            ></canvas>
+          </div>
+          <div class="inst">
+            <div class="set" id="set"></div>
+            <div class="kb" id="kb" role="group" aria-label="Keyboard"></div>
+            <p id="say"></p>
+          </div>
+          <div id="demos" role="radiogroup" aria-label="Preset to hear"></div>
+          <button id="fx" role="switch" aria-checked="false">
+            <i></i>
+            <span>Dotto is off</span>
+          </button>
+        </div>
+        <div id="more"></div>
+      </section>
+    </header>
 
-/* hero */
-.hero{position:relative;height:max(100svh,660px);overflow:hidden;display:flex;flex-direction:column;isolation:isolate;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab}
-.hero:active{cursor:grabbing}
-.hero canvas.layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#rings{image-rendering:pixelated;z-index:-3}
-#star{z-index:-1}
-nav{position:relative;z-index:1;display:flex;gap:4px 24px;align-items:center;padding:10px max(4vw,16px);font-weight:500}
-nav a{text-decoration:none;min-height:44px;display:flex;align-items:center}
-nav a:hover{text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:2px}
-nav a{font:26px/1 var(--black)}nav a:first-child{font-size:30px}
-.hues{display:flex;gap:6px;margin:0 auto 0 0}.hues label{display:grid;place-items:center;min-width:44px;min-height:44px;cursor:pointer;padding:0 5px;font:22px/1 var(--black)}.hues label:hover{text-decoration:underline;text-underline-offset:3px}
-.hues input{appearance:none;width:34px;height:18px;margin:0;border:2px solid var(--ink);cursor:pointer}.hues input:checked{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink)}
-.word{position:absolute;z-index:-2;inset:0;pointer-events:none;font-size:min(31vw,46svh)}
-.word span{position:absolute;line-height:.8;will-change:transform}
-.word span:first-child{left:max(3vw,12px);top:84px}
-.word span:last-child{right:max(3vw,12px);bottom:calc(var(--dock,250px) + 36px)}
-nav a{padding:0 6px}nav a:first-child{margin-left:-6px}
-.pitch{padding:4px 8px;position:absolute;left:max(4vw,16px);bottom:calc(var(--dock,250px) + 22px);width:min(310px,33vw);font-size:19px;line-height:1.35;font-weight:500;text-wrap:balance;pointer-events:none}
+    <main>
+      <section class="band" id="library">
+        <div class="lead">
+          <h2>The library</h2>
+          <p>
+            Drag across a waveform to compare. The untouched sound is on the left, and the same
+            sound through the plugin is on the right.
+          </p>
+        </div>
+        <div id="list"></div>
+        <div class="more">
+          <p>
+            This is a preview, and there is nothing to download yet. You're hearing short clips made
+            with each plugin, and the Easy Chords keyboard runs the plugin's own sound code in your
+            browser. Presets named after artists are inspired by how they use an effect. The artists
+            haven't made or endorsed them, and we'll rename or remove one if they ask.
+          </p>
+          <p>Songs and samples in the clips, each shortened and played through the plugins:</p>
+          <ul id="songs"></ul>
+        </div>
+      </section>
 
-/* player */
-.dock{margin:auto max(4vw,16px) max(16px,2.4vh);background:#fff;border:2px solid var(--ink);cursor:default;touch-action:auto}
-.tabs{display:flex;border-bottom:2px solid var(--ink);overflow-x:auto;scrollbar-width:none}
-.tabs button{border:0;border-right:2px solid var(--ink);background:none;min-height:48px;padding:0 22px;font:28px/1 var(--black)}
-.tabs button[aria-pressed=true]{background:var(--ink);color:#fff}
-.tabs button:hover:not([aria-pressed=true]){background:var(--tint)}
-.tools{margin-left:auto;display:flex;align-items:center;gap:20px;padding:0 16px;font-size:15px}
-.tools label{display:flex;align-items:center;gap:10px;white-space:nowrap}
-.tools input{width:120px}
-select{appearance:none;font:inherit;font-weight:700;color:inherit;min-height:44px;border:0;border-radius:0;padding:0 26px 0 4px;max-width:220px;cursor:pointer;background:linear-gradient(45deg,transparent 50%,var(--ink) 50%) right 9px center/8px 8px no-repeat,linear-gradient(-45deg,transparent 50%,var(--ink) 50%) right 1px center/8px 8px no-repeat}
-.deck{display:grid;grid-template-columns:auto minmax(0,1.15fr) minmax(0,1.3fr) auto;align-items:stretch}
-.deck>*{padding:14px 16px}
-.deck>*+*{border-left:2px solid var(--ink)}
-.deck>#play{border:0;background:var(--ink);color:#fff;width:124px;font-weight:700;display:grid;place-content:center;justify-items:center;gap:8px;padding:0}
-#play:hover{background:var(--deep)}
-#play svg{width:36px;height:36px;fill:currentColor}
-.see{display:grid;gap:10px;align-content:space-between}
-#now{display:flex;flex-wrap:wrap;gap:0 14px;font-size:14px;line-height:1.45}#now b{font-size:16px;line-height:1.3}
-#demos{position:relative;padding:0;height:146px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--ink) var(--tint)}
-#demos label{display:grid;grid-template-columns:14px minmax(0,auto) minmax(0,1fr);gap:0 12px;align-items:center;min-height:44px;padding:4px 16px;cursor:pointer;font-size:15px;line-height:1.25}
-#demos label:hover{background:var(--tint)}#demos label:has(:checked){background:var(--ink);color:#fff}
-#demos span{font-size:14px}
-#demos input{appearance:none;width:12px;height:12px;margin:0;border:2px solid;transform:rotate(45deg)}#demos input:checked{background:currentColor}
-#scope{display:block;width:100%;height:72px}
-input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:36px;margin:0;background:linear-gradient(var(--ink),var(--ink)) center/100% 2px no-repeat;cursor:ew-resize}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;background:var(--ink);transform:rotate(45deg) scale(.8);border:0}
-input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:0;background:var(--ink);transform:rotate(45deg) scale(.8)}
-#fx{border:0;border-left:2px solid var(--ink);background:none;width:176px;display:grid;align-content:center;justify-items:center;gap:12px;font-weight:700}
-#fx i{width:112px;height:52px;border:2px solid var(--ink);background:#fff;position:relative;transition:background-color .2s}
-#fx i::after{content:"";position:absolute;left:4px;top:4px;width:44px;height:40px;background:var(--ink);transition:transform .28s cubic-bezier(.3,1.7,.5,1)}
-#fx:disabled{cursor:default;color:inherit}#fx span{padding:0 4px;text-align:center;line-height:1.25}
-#fx[aria-checked=true] i{background:linear-gradient(90deg,var(--v0),var(--v1))}
-#fx[aria-checked=true] i::after{transform:translateX(56px)}
+      <section class="band get" id="get">
+        <div class="lead">
+          <h2>Take what you want</h2>
+          <p>
+            Choose any plugins, or all of them. You get one installer with just the ones you chose,
+            put together in your browser.
+          </p>
+        </div>
+        <label class="all" for="every">
+          <input type="checkbox" id="every" />
+          Select all
+        </label>
+        <div id="picks"></div>
+        <div class="take">
+          <button id="take" disabled>Download</button>
+          <p id="told" role="status"></p>
+        </div>
+      </section>
 
-/* instruments: a keyboard you can play */
-.inst{display:none}
-.dock.plays .see,.dock.plays #fx{display:none}
-.dock.plays .inst{display:grid;gap:10px;align-content:start;padding:10px 16px 12px}
-.dock.plays .deck{grid-template-columns:auto minmax(0,1fr) minmax(0,290px)}
-.dock.plays #demos{height:0;min-height:100%}
-.set{display:flex;flex-wrap:wrap;gap:0 20px;align-items:center;font-size:15px}
-.set label{display:flex;align-items:center;gap:6px}
-.set button{margin-left:auto;min-height:44px;border:0;background:none;padding:0;font-weight:700;text-decoration:underline;text-underline-offset:5px}
-.kb{position:relative;display:flex;height:138px;border:2px solid var(--ink);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.kb button{border:0;padding:0;margin:0;touch-action:none}
-.kb .w{flex:1;background:#fff;border-right:2px solid var(--ink);display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px;padding-bottom:7px;font-size:14px;font-weight:700;line-height:1.15}
-.kb .w:last-of-type{border-right:0}
-.kb .b{position:absolute;top:0;height:58%;background:var(--ink);color:#fff;transform:translateX(-50%);display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:5px;font-size:13px;z-index:1}
-.kb kbd{font:400 13px/1 "Host Grotesk",system-ui,sans-serif;pointer-events:none}
-.kb span{pointer-events:none}
-.kb .ring{box-shadow:inset 0 -8px var(--v1)}
-.kb .down{background:linear-gradient(var(--v0),var(--v1));color:#fff}
-.kb button:focus-visible{outline-offset:-5px}.kb .b:focus-visible,.kb .down:focus-visible{outline-color:#fff}
-#say{font-size:14px;min-height:21px;line-height:1.45}
-#more{display:none;border-top:2px solid var(--ink);padding:10px 16px 14px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 26px;font-size:15px}
-.dock.plays.open #more{display:grid}
-#more label{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px;min-height:44px}
-#more input[type=range]{grid-column:1/-1}
-#more input[type=checkbox]{appearance:none;width:44px;height:22px;margin:0;border:2px solid var(--ink);background:linear-gradient(var(--ink),var(--ink)) 3px center/14px 12px no-repeat;cursor:pointer}
-#more input[type=checkbox]:checked{background:linear-gradient(var(--ink),var(--ink)) calc(100% - 3px) center/14px 12px no-repeat,linear-gradient(90deg,var(--v0),var(--v1))}
-#more small{grid-column:1/-1;font-size:13px;line-height:1.35}
-@media(hover:none){.kb kbd{display:none}}
-.hero:has(.plays){height:max(100svh,calc(var(--dock,300px) + 400px))}
+      <section class="band dark" id="install">
+        <div class="lead">
+          <h2>Get it into GarageBand</h2>
+          <p>
+            These plugins come from outside the App Store, so your Mac asks you to approve each one
+            the first time.
+          </p>
+        </div>
+        <ol>
+          <li>
+            <svg viewBox="0 0 200 150" aria-hidden="true">
+              <path d="M30 50h50l12 14h78v62H30z" fill="var(--ink)" />
+              <path
+                d="M100 14v50M82 48l18 18 18-18"
+                fill="none"
+                stroke="var(--v0)"
+                stroke-width="10"
+              />
+            </svg>
+            <h3>Drop it in</h3>
+            <p>
+              Unzip the download. In Finder choose Go, then Go to Folder, paste the path below and
+              drag the plugin into that folder.
+            </p>
+          </li>
+          <li>
+            <svg viewBox="0 0 200 150" aria-hidden="true">
+              <path d="M20 26h160v98H20z" fill="none" stroke="var(--ink)" stroke-width="6" />
+              <path d="M20 26h160v20H20z" fill="var(--ink)" />
+              <path d="M36 62h84v8H36zM36 78h110v8H36z" fill="var(--g2)" />
+              <path d="M108 98h60v18h-60z" fill="var(--v0)" />
+              <path
+                d="M146 104l0 30 8-7 6 13 7-3-6-13 11-1z"
+                fill="var(--ink)"
+                stroke="#fff"
+                stroke-width="2"
+              />
+            </svg>
+            <h3>Allow it</h3>
+            <p>
+              Open GarageBand. If your Mac blocks the plugin, go to System Settings, Privacy &amp;
+              Security, scroll to Security and click Open Anyway. The button stays for about an
+              hour.
+            </p>
+          </li>
+          <li>
+            <svg viewBox="0 0 200 150" aria-hidden="true">
+              <path
+                d="M24 40h152v26H24zM24 76h152v26H24z"
+                fill="none"
+                stroke="var(--ink)"
+                stroke-width="6"
+              />
+              <path d="M32 48h94v10H32z" fill="var(--ink)" />
+              <path d="M32 84h60v10H32z" fill="var(--v0)" />
+              <path d="M100 14v14M100 114v14" stroke="var(--g2)" stroke-width="6" />
+            </svg>
+            <h3>Load it</h3>
+            <p>
+              Select a track and open Smart Controls. Under Plug-ins, click an empty slot and pick
+              the plugin from the Audio Units submenu. Easy Chords makes its own sound, so it goes
+              in the Instrument slot.
+            </p>
+          </li>
+          <li>
+            <svg viewBox="0 0 200 150" aria-hidden="true">
+              <path d="M44 56h112v42H44z" fill="var(--v0)" stroke="var(--ink)" stroke-width="6" />
+              <path d="M112 62h38v30h-38z" fill="var(--ink)" />
+            </svg>
+            <h3>Can't see it?</h3>
+            <p>
+              In GarageBand, open Settings, then Audio/MIDI, and check that Enable Audio Units is
+              ticked. Then quit GarageBand and open it again.
+            </p>
+          </li>
+        </ol>
+        <div class="path">
+          <code id="path">~/Library/Audio/Plug-Ins/Components</code>
+          <button id="copy">Copy path</button>
+        </div>
+        <small>Only approve plugins you downloaded from this site yourself.</small>
+      </section>
 
-/* library */
-.lead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:20px 40px;align-items:end;margin-bottom:clamp(28px,4vw,56px)}
-h2{font-size:clamp(60px,10vw,148px)}
-.plug{border-top:2px solid var(--ink);padding:26px 0 34px;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.5fr);gap:18px 40px;align-items:center}
-.plug:last-of-type{border-bottom:2px solid var(--ink)}
-.plug h3{font-size:clamp(64px,8.5vw,124px)}
-.plug p{max-width:40ch;margin:10px 0 0}
-.plug .state{font-size:15px;font-weight:700}
-.plug button,.path button{min-height:46px;margin-top:18px;padding:0 20px;border:2px solid var(--ink);background:var(--ink);color:#fff;font-weight:700}
-.plug button:hover,.path button:hover{background:#fff;color:var(--ink)}
-.wave{position:relative;height:clamp(150px,19vw,230px)}
-.wave canvas{width:100%;height:100%;display:block}
-.wave input{position:absolute;inset:0;height:100%;background:none;opacity:0;cursor:ew-resize;touch-action:pan-y}
-.wave:focus-within{outline:3px solid var(--ink);outline-offset:3px}
-.wave span{position:absolute;top:6px;font-size:14px;font-weight:700;pointer-events:none}
-.wave span:first-of-type{left:0}.wave span:last-of-type{right:0}
-.presets{display:flex;flex-wrap:wrap;gap:8px;grid-column:1/-1;align-items:center;font-size:15px}
-.presets b{margin-right:8px}
-.plug .presets button{margin:0;min-height:44px;padding:0 14px;background:none;color:var(--ink);font-weight:500}
-.plug .presets button:hover:enabled{background:var(--ink);color:#fff}
-.plug .presets button:disabled{border-style:dashed;cursor:default}
-details{grid-column:1/-1;font-size:15px}
-summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700;text-decoration:underline;text-underline-offset:5px;width:fit-content}
-dl{margin:4px 0 0;display:grid;grid-template-columns:64px minmax(0,1fr);gap:6px 16px}dt{font-weight:700}dd{margin:0}
-.more p+p{margin-top:14px}.more ul{margin:6px 0 0;padding-left:20px}
-.more{margin-top:26px;max-width:62ch}
+      <section class="band why">
+        <h2>No paywall. No trial. No account.</h2>
+        <div>
+          <p>Kaihō, written 解放, is Japanese for liberation. That's the idea here.</p>
+          <p>
+            A lot of people start making music in GarageBand because it's the one that's already
+            there. Then they hit something it can't do, and the fix is a plugin they have to pay
+            for.
+          </p>
+          <p>
+            Every plugin here is an original, made to fill one of those gaps, free to use in
+            anything you make, with its source code open for anyone to read.
+          </p>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <p>kaiho.wav. Not affiliated with Apple.</p>
+      <a href="#library">Library</a>
+      <a href="#get">Download</a>
+      <a href="#install">Install</a>
+      <a href="#top">Back to the star</a>
+    </footer>
+    <canvas id="trail" aria-hidden="true"></canvas>
 
-/* install */
-.dark{background:linear-gradient(120deg,var(--ink) 30%,var(--deep));color:#fff}
-.dark :focus-visible{outline-color:#fff}
-ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px 28px}
-li h3{font-size:46px;margin:16px 0 12px}
-li svg{display:block;width:100%;aspect-ratio:4/3;background:#fff}
-.path{margin-top:clamp(32px,4vw,56px);display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;border-top:2px solid #fff;padding-top:24px}
-.path code{font:500 clamp(15px,2vw,24px)/1.3 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
-.path button{margin:0;background:#fff;color:var(--ink);border-color:#fff}
-.path button:hover{background:var(--ink);color:#fff}
-.dark small{display:block;margin-top:22px;font-size:15px;max-width:75ch}
-.why{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px 60px;align-items:end}
-.why p+p{margin-top:14px}
-footer{display:flex;flex-wrap:wrap;gap:6px 28px;padding:20px max(4vw,16px) 32px;border-top:2px solid var(--ink);font-size:15px}
-footer a{min-height:44px;display:inline-flex;align-items:center}
-footer p{margin-right:auto;align-self:center}
-#trail{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9}
-
-@media(max-width:1000px){
- .hero{height:max(100svh,760px)}
- .deck{grid-template-columns:104px minmax(0,1fr) auto}
- .deck>#play{width:auto}
- .deck>#demos{grid-column:1/-1;grid-row:2;border-left:0;border-top:2px solid var(--ink);height:138px}
- #fx{width:140px}
- ol{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-@media(max-width:640px){
- body{font-size:16px}
- nav{gap:4px 18px}nav a:first-child{font-size:26px}
- .hero{height:max(100svh,850px)}.word{font-size:37vw}
- .word span:first-child{top:66px}
- .word span:last-child{bottom:calc(var(--dock,300px) + 76px)}
- .pitch{left:16px;right:16px;bottom:calc(var(--dock,300px) + 6px);width:auto;font-size:15px}
- .tabs{flex-wrap:wrap}.tabs button{flex:1;padding:0 8px}.tabs button:nth-of-type(3){border-right:0}
- .tools{width:100%;border-top:2px solid var(--ink);padding:0 14px;gap:14px;justify-content:space-between;font-size:14px}.tools input{width:84px}.tools label{gap:6px}select{max-width:142px}
- .deck{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
- .deck>.see{grid-column:1/-1;border-left:0;padding:8px 14px}
- .deck>#demos{grid-row:auto;height:136px}
- .deck>#play{grid-row:3;grid-auto-flow:column;align-items:center;min-height:66px;border-top:2px solid var(--ink)}
- #play svg{width:24px;height:24px}
- #fx{width:auto;grid-row:3;border-top:2px solid var(--ink);padding:8px;gap:4px;font-size:14px}
- #fx i{width:74px;height:32px}#fx i::after{width:28px;height:20px}#fx[aria-checked=true] i::after{transform:translateX(34px)}
- #scope{height:44px}#now span{font-size:13px}
- .lead,.plug,.why{grid-template-columns:minmax(0,1fr)}
-}
-@media(max-width:820px){.dock.plays .deck{grid-template-columns:minmax(0,1fr)}.dock.plays .deck>*{border-left:0;grid-column:1}.dock.plays .deck>.inst{grid-row:1}.dock.plays #demos{min-height:0;grid-row:2;height:134px;border-top:2px solid var(--ink)}.dock.plays #play{grid-row:3;grid-auto-flow:column;align-items:center;min-height:58px;width:auto;border-top:2px solid var(--ink)}#play svg{width:24px;height:24px}.hero:has(.plays){height:max(100svh,calc(var(--dock,300px) + 390px))}}
-@media(max-width:640px){.dock.plays .inst{padding:4px 10px 10px}.set{gap:0 8px;font-size:14px}.set label{gap:2px}.kb{height:150px}#more{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 18px;padding:8px 12px 12px;font-size:14px}}
-@media(max-width:760px){nav{flex-wrap:wrap}nav a:first-child{margin-right:auto}.hues{order:9;width:100%;margin:0}.hues label{flex:1}.word span:first-child{top:112px}}
-@media(max-width:350px){nav{gap:4px 8px}nav a{font-size:22px;padding:0 4px}.hues label{font-size:20px}}
-@media(max-width:460px){ol{grid-template-columns:minmax(0,1fr)}li svg{aspect-ratio:16/9}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::after{transition:none!important}}
-</style>
-<link rel="stylesheet" href="picker.css">
-</head>
-<body>
-<header class="hero" id="top">
- <canvas class="layer" id="rings" aria-hidden="true"></canvas>
- <h1 class="word" aria-label="kaiho.wav"><span aria-hidden="true">kaiho</span><span aria-hidden="true">.wav</span></h1>
- <canvas class="layer" id="star" aria-hidden="true"></canvas>
- <nav aria-label="Main"><a href="#top">kaiho.wav</a><div class="hues" id="hues" role="radiogroup" aria-label="Page colors"></div><a href="#library">Library</a><a href="#get">Download</a></nav>
- <p class="pitch">Free plugins for the things GarageBand can't do. Press play, then flip the switch.</p>
- <section class="dock" aria-label="Plugin player">
-  <div class="tabs" id="tabs"></div>
-  <div class="deck">
-   <button id="play" aria-pressed="false"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M7 3l24 15L7 33z"/></svg><span>Play</span></button>
-   <div class="see">
-    <div id="now"></div>
-    <canvas id="scope" role="img" aria-label="Loudness of the clip, with the effect in front of the original"></canvas>
-   </div>
-   <div class="inst">
-    <div class="set" id="set"></div>
-    <div class="kb" id="kb" role="group" aria-label="Keyboard"></div>
-    <p id="say"></p>
-   </div>
-   <div id="demos" role="radiogroup" aria-label="Preset to hear"></div>
-   <button id="fx" role="switch" aria-checked="false"><i></i><span>Dotto is off</span></button>
-  </div>
-  <div id="more"></div>
- </section>
-</header>
-
-<main>
-<section class="band" id="library">
- <div class="lead"><h2>The library</h2><p>Drag across a waveform to compare. The untouched sound is on the left, and the same sound through the plugin is on the right.</p></div>
- <div id="list"></div>
- <div class="more"><p>This is a preview, and there is nothing to download yet. You're hearing short clips made with each plugin, and the Easy Chords keyboard runs the plugin's own sound code in your browser. Presets named after artists are inspired by how they use an effect. The artists haven't made or endorsed them, and we'll rename or remove one if they ask.</p><p>Songs and samples in the clips, each shortened and played through the plugins:</p><ul id="songs"></ul></div>
-</section>
-
-<section class="band get" id="get">
- <div class="lead"><h2>Take what you want</h2><p>Choose any plugins, or all of them. You get one installer with just the ones you chose, put together in your browser.</p></div>
- <label class="all" for="every"><input type="checkbox" id="every">Select all</label>
- <div id="picks"></div>
- <div class="take"><button id="take" disabled>Download</button><p id="told" role="status"></p></div>
-</section>
-
-<section class="band dark" id="install">
- <div class="lead"><h2>Get it into GarageBand</h2><p>These plugins come from outside the App Store, so your Mac asks you to approve each one the first time.</p></div>
- <ol>
-  <li><svg viewBox="0 0 200 150" aria-hidden="true"><path d="M30 50h50l12 14h78v62H30z" fill="var(--ink)"/><path d="M100 14v50M82 48l18 18 18-18" fill="none" stroke="var(--v0)" stroke-width="10"/></svg><h3>Drop it in</h3><p>Unzip the download. In Finder choose Go, then Go to Folder, paste the path below and drag the plugin into that folder.</p></li>
-  <li><svg viewBox="0 0 200 150" aria-hidden="true"><path d="M20 26h160v98H20z" fill="none" stroke="var(--ink)" stroke-width="6"/><path d="M20 26h160v20H20z" fill="var(--ink)"/><path d="M36 62h84v8H36zM36 78h110v8H36z" fill="var(--g2)"/><path d="M108 98h60v18h-60z" fill="var(--v0)"/><path d="M146 104l0 30 8-7 6 13 7-3-6-13 11-1z" fill="var(--ink)" stroke="#fff" stroke-width="2"/></svg><h3>Allow it</h3><p>Open GarageBand. If your Mac blocks the plugin, go to System Settings, Privacy &amp; Security, scroll to Security and click Open Anyway. The button stays for about an hour.</p></li>
-  <li><svg viewBox="0 0 200 150" aria-hidden="true"><path d="M24 40h152v26H24zM24 76h152v26H24z" fill="none" stroke="var(--ink)" stroke-width="6"/><path d="M32 48h94v10H32z" fill="var(--ink)"/><path d="M32 84h60v10H32z" fill="var(--v0)"/><path d="M100 14v14M100 114v14" stroke="var(--g2)" stroke-width="6"/></svg><h3>Load it</h3><p>Select a track and open Smart Controls. Under Plug-ins, click an empty slot and pick the plugin from the Audio Units submenu. Easy Chords makes its own sound, so it goes in the Instrument slot.</p></li>
-  <li><svg viewBox="0 0 200 150" aria-hidden="true"><path d="M44 56h112v42H44z" fill="var(--v0)" stroke="var(--ink)" stroke-width="6"/><path d="M112 62h38v30h-38z" fill="var(--ink)"/></svg><h3>Can't see it?</h3><p>In GarageBand, open Settings, then Audio/MIDI, and check that Enable Audio Units is ticked. Then quit GarageBand and open it again.</p></li>
- </ol>
- <div class="path"><code id="path">~/Library/Audio/Plug-Ins/Components</code><button id="copy">Copy path</button></div>
- <small>Only approve plugins you downloaded from this site yourself.</small>
-</section>
-
-<section class="band why">
- <h2>No paywall. No trial. No account.</h2>
- <div><p>Kaihō, written 解放, is Japanese for liberation. That's the idea here.</p><p>A lot of people start making music in GarageBand because it's the one that's already there. Then they hit something it can't do, and the fix is a plugin they have to pay for.</p><p>Every plugin here is an original, made to fill one of those gaps, free to use in anything you make, with its source code open for anyone to read.</p></div>
-</section>
-</main>
-<footer><p>kaiho.wav. Not affiliated with Apple.</p><a href="#library">Library</a><a href="#get">Download</a><a href="#install">Install</a><a href="#top">Back to the star</a></footer>
-<canvas id="trail" aria-hidden="true"></canvas>
-
-<script src="demos.js"></script>
-<script src="instruments.js"></script>
-<script src="downloads.js"></script>
-<script src="pkg.js"></script>
-<script src="picker.js"></script>
-<script>
-{
-const $=i=>document.getElementById(i), root=document.body, calm=matchMedia('(prefers-reduced-motion:reduce)');
-const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), mix=(a,b,t)=>a+(b-a)*t, esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-/* DEMOS comes from demos.js. SHAPE picks each plugin's chrome object in the star shader: 0 star, 1 slices, 2 rings. */
-const SHAPE=[0,2,1], LOG=[['0.1.0','First version. Still to be built and tested on a Mac.']];
-/* Page colours. off and on are the four gradient stops with the effect off and on. */
-const PAL=[{n: "Pearl", off: ["#fff4f3", "#fee6fb", "#e5edfe", "#def9fe"], on: ["#fec3c2", "#f7a2ef", "#9abafe", "#5be3f9"], ink: "#0d1c42", deep: "#6c2768", viv: ["#b950b2", "#0b90a2"]},
- {n: "Sunset", off: ["#fff5e8", "#ffe9e3", "#fee5f0", "#f5f1ff"], on: ["#ffca80", "#ffac97", "#fd93c7", "#d6c2fe"], ink: "#380c24", deep: "#7f230b", viv: ["#d64c29", "#9260da"]},
- {n: "Aurora", off: ["#eafcf3", "#ccf8fd", "#e5edfe", "#f9effe"], on: ["#81edc1", "#00ddef", "#9abafe", "#e9b8ff"], ink: "#0d1c42", deep: "#015259", viv: ["#03919d", "#a758c8"]},
- {n: "Violet", off: ["#f3f7fe", "#edecff", "#f4e7ff", "#ffeefa"], on: ["#c0d4fe", "#c1bbfe", "#d6a0fd", "#ffb0ed"], ink: "#2a1239", deep: "#473788", viv: ["#7e68e3", "#be4daa"]}];
-let C=0;
-const S={p:0,on:false,d:DEMOS.map(()=>0)};
-const demo=()=>DEMOS[S.p].demos[S.d[S.p]], inst=()=>DEMOS[S.p].type==='instrument', wetNow=()=>S.on||inst();
-const span=d=>d.beats*60/d.bpm, licence=l=>l.startsWith('CC-BY')?`https://creativecommons.org/licenses/by/${l.split(' ')[1]}/`:l.startsWith('CC0')?'https://creativecommons.org/publicdomain/zero/1.0/':'';
-const credit=d=>!d.credit||d.credit.startsWith('Made for')?'Made for this site':`${d.url?`<a href="${esc(d.url)}">${esc(d.credit)}</a>`:esc(d.credit)}, <a href="${licence(d.licence)}">${esc(d.licence)}</a>`;
-
-/* ---------- sound ----------
-   Ear safety: nothing plays unasked, volume opens low, every start and switch fades, each before-and-after
-   pair is matched in loudness by the plugin renderer, and a hard ceiling sits in front of the visitor's volume. */
-let ac,cap,master,tapBus,out,dry,wet,src=[],playing=false,t0=0,vol=.5,job=0;
-const CEIL=.6, bufs=new Map(), hz=m=>440*2**((m-69)/12);
-function audio(){
- if(ac)return; ac=new (window.AudioContext||window.webkitAudioContext)();
- master=ac.createGain();master.gain.value=0;tapBus=ac.createGain();tapBus.gain.value=.3;out=ac.createGain();out.gain.value=vol*vol;dry=ac.createGain();wet=ac.createGain();
- const lim=ac.createDynamicsCompressor();cap=ac.createWaveShaper();lim.threshold.value=-14;lim.ratio.value=16;lim.attack.value=.002;lim.release.value=.15;
- cap.curve=Float32Array.from({length:2049},(_,i)=>{const x=i/1024-1,a=Math.abs(x);return Math.sign(x)*(a<.5?a:.5+(CEIL-.5)*Math.tanh((a-.5)/(CEIL-.5)))});
- tapBus.connect(lim).connect(cap);dry.connect(master);wet.connect(master);master.connect(cap);cap.connect(out).connect(ac.destination);blend(0);
-}
-function blend(t=.03){if(!ac)return;const n=ac.currentTime,w=wetNow();for(const [g,v] of [[dry,w?0:1],[wet,w?1:0]]){g.gain.cancelScheduledValues(n);t?g.gain.setTargetAtTime(v,n,t/3):g.gain.setValueAtTime(v,n)}}
-function load(c){if(!bufs.has(c.f)){const p=fetch('audio/'+c.f).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}).then(b=>ac.decodeAudioData(b));p.catch(()=>bufs.delete(c.f));bufs.set(c.f,p)}return bufs.get(c.f)}
-function hush(){if(!ac)return;const n=ac.currentTime;master.gain.cancelScheduledValues(n);master.gain.setTargetAtTime(0,n,.02);for(const s of src)s.stop(n+.15);src=[]}
-function label(t,on){$('play').setAttribute('aria-pressed',!!on);$('play').lastElementChild.textContent=t;$('play').querySelector('path').setAttribute('d',on?'M5 5h26v26H5z':'M7 3l24 15L7 33z')}
-async function setPlay(on){
- const me=++job;audio();if(playing)hush();playing=false;riffOff();
- if(!on){label('Play');return}
- ac.resume();label('Loading',true);const d=demo();
- if(inst()){let n;try{n=await synth()}catch{if(me===job)label('Try again');return}if(me!==job)return;blend(0);riffOn(d,n);playing=true;label('Stop',true);return}
- const sides=[[d.off,dry],[d.on,wet]].filter(x=>x[0]);
- let b;try{b=await Promise.all([...sides.map(x=>load(x[0])),new Promise(r=>setTimeout(r,120))])}catch{if(me===job)label('Try again');return}
- if(me!==job)return;
- const n=ac.currentTime;blend(0);t0=n+.05;
- src=sides.map(([c,to],i)=>{const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b[i];s.loop=true;s.loopEnd=Math.min(span(d),b[i].duration);g.gain.value=c.g;s.connect(g).connect(to);s.start(t0);return s});
- master.gain.cancelScheduledValues(n);master.gain.setValueAtTime(0,n);master.gain.setTargetAtTime(1,t0,.12);playing=true;label('Stop',true);
-}
-function piano(m,t){const f=hz(m);[[1,.3,1.1],[2,.13,.7],[3,.07,.45],[4.01,.04,.3],[6.03,.02,.18]].forEach(([k,v,l])=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f*k;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.004);g.gain.setTargetAtTime(0,t+.004,l/4);o.connect(g).connect(tapBus);o.start(t);o.stop(t+l*1.6)})}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&(playing||job))setPlayOff()});
-function setPlayOff(){job++;if(playing)hush();playing=false;riffOff();label('Play')}
-/* ---------- playable instruments ----------
-   Runs the plugin's real sound code (WebAssembly, in an audio worklet). Works for any entry in INSTRUMENTS.
-   Ear safety: the plugin has its own limiter, then this page's level, ceiling and volume sit after it. Every note
-   ends when the finger lifts, the page loses focus, the tab hides, the plugin changes, or after 20 seconds. */
-const STEP=[[0,2,4,5,7,9,11],[0,2,3,5,7,8,10]],MINOR=[[0,1,1,0,0,1,2],[1,2,0,1,1,0,0]],NAME=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],WHITE=[0,2,4,5,7,9,11];
-const KIT={'Easy Chords':{main:[0,1,2],from:60,level:.7,riff:[[0,60],[4,69],[8,65],[12,67]],hold:3.8,hint:'Press any key. One finger plays a whole chord.',
- label:(n,v)=>{const w=WHITE.indexOf(n%12);return w<0?'+':NAME[(v[0]+STEP[v[1]][w])%12]+['','m','°'][MINOR[v[1]][w]]}}};
-const CODES='KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon Quote'.split(' ');
-const I=()=>INSTRUMENTS[DEMOS[S.p].name],kit=()=>KIT[DEMOS[S.p].name],vals={},V_=()=>vals[S.p]??=I().params.map(p=>p.default);
-let syns={},node,an,anBuf,held=new Map(),sound=[],riff=null,glow=0;
-const lit=()=>inst()?performance.now()<glow||playing||held.size>0:S.on;
-function synth(){const p=S.p;return syns[p]??=(async()=>{
-  const [w]=await Promise.all([fetch(`instruments/${I().file}.wasm`).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}),ac.audioWorklet.addModule('instruments/kaiho-worklet.js')]);
-  const n=new AudioWorkletNode(ac,'kaiho-plugin',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{wasm:w}}),g=ac.createGain();
-  await new Promise((ok,no)=>{const t=setTimeout(()=>no(Error('slow')),8000);n.port.onmessage=e=>{const m=e.data;if(m.type==='ready'){clearTimeout(t);ok()}else if(m.type==='error'){clearTimeout(t);no(Error(m.message))}else if(m.type==='chord'){sound=m.notes;keysUI()}};n.onprocessorerror=()=>{syns[p]=null;no(Error('stopped'))}});
-  g.gain.value=kit().level;an??=ac.createAnalyser();an.fftSize=1024;anBuf??=new Float32Array(1024);n.connect(g);g.connect(cap);g.connect(an);
-  vals[p]?.forEach((value,index)=>n.port.postMessage({type:'param',index,value}));return node=n})().catch(e=>{syns[p]=null;throw e})}
-const send=m=>node?.port.postMessage(m);
-/* who is a finger, a computer key or the example, so one lifting never cuts another */
-function press(who,note,vel=.8){if(held.get(who)?.note===note)return;release(who);if(riff)setPlayOff();audio();ac.resume();
- const h={note,on:false};held.set(who,h);h.t=setTimeout(()=>release(who),20000);kickV+=.5;keysUI();
- synth().then(()=>{if(held.get(who)===h){send({type:'on',note,vel});h.on=true}else if(h.quick){send({type:'on',note,vel});setTimeout(()=>send({type:'off',note}),220)}},()=>{release(who);$('say').textContent="The sound didn't load. Check your connection and press a key again."})}
-function release(who){const h=held.get(who);if(!h)return;clearTimeout(h.t);held.delete(who);if(!h.on)h.quick=!document.hidden;else if(![...held.values()].some(x=>x.note===h.note))send({type:'off',note:h.note});if(!held.size)sound=[];glow=performance.now()+2200;keysUI()}
-function allOff(){for(const w of [...held.keys()])release(w);sound=[];send({type:'panic'});keysUI()}
-function riffOn(d,n){const k=kit();t0=ac.currentTime+.1;riff={k:0,len:span(d),beat:60/d.bpm};
- const go=()=>{for(;;){const i=riff.k%k.riff.length,[b,note]=k.riff[i],t=t0+Math.floor(riff.k/k.riff.length)*riff.len+b*riff.beat;if(t>ac.currentTime+.3)break;send({type:'on',note,vel:.8,time:t});send({type:'off',note,time:t+k.hold*riff.beat});riff.k++}};go();riff.timer=setInterval(go,80)}
-function riffOff(){if(!riff)return;clearInterval(riff.timer);riff=null;sound=[];send({type:'panic'});glow=performance.now()+1500;keysUI()}
-let shown='';
-function keysUI(){if(!inst())return;const down=new Set([...held.values()].map(h=>h.note));if(riff&&playing){const k=kit(),x=((ac.currentTime-t0)/riff.len%1+1)%1*16;for(const [b,n] of k.riff)if(x>=b&&x<b+k.hold)down.add(n)}
- const key=[...down]+'|'+sound;if(key===shown)return;shown=key;const on=down.size?sound:[];
- for(const b of $('kb').children){const n=+b.dataset.n;b.classList.toggle('down',down.has(n));b.classList.toggle('ring',!down.has(n)&&on.includes(n))}
- const d=demo();$('say').textContent=on.length?'You hear '+on.map(n=>NAME[n%12]).join(', '):d.about?`Inspired by ${d.preset}, not endorsed by them`:kit().hint}
-function instUI(){
- const on=inst();dock.classList.toggle('plays',on);if(!on)return;const P=I().params,k=kit(),v=V_(),fmt=(p,x)=>p.kind==='knob'?Math.round(x)+' '+p.unit:'';
- const pos=(p,x)=>((x-p.min)/(p.max-p.min))**(1/p.skew)*1000,ctl=(i,help)=>{const p=P[i],id='par'+i;return `<label for="${id}"${help?'':` title="${esc(p.help)}"`}><span>${esc(p.name)}</span>`+(p.kind==='choice'?`<select id="${id}">${p.choices.map((c,j)=>`<option value="${j}"${j===Math.round(v[i])?' selected':''}>${esc(c)}</option>`).join('')}</select>`:p.kind==='switch'?`<input type="checkbox" id="${id}"${v[i]>=.5?' checked':''}>`:`<output id="o${i}">${fmt(p,v[i])}</output><input type="range" id="${id}" min="0" max="1000" value="${pos(p,v[i])}">`)+(help?`<small>${esc(p.help)}</small>`:'')+'</label>'};
- $('set').innerHTML=k.main.map(i=>ctl(i)).join('')+`<button id="opener" aria-expanded="${dock.classList.contains('open')}" aria-controls="more">${dock.classList.contains('open')?'Fewer controls':'All controls'}</button>`;
- $('more').innerHTML=P.map((p,i)=>k.main.includes(i)||p.name==='Output'?'':ctl(i,true)).join('');
- keyboard();shown='';keysUI();
-}
-let wide=0;
-function keyboard(){const k=kit(),v=V_(),W_=wide=innerWidth<=640?8:15,out=[];let w=0;
- for(let n=k.from;w<W_||WHITE.indexOf(n%12)<0&&w<W_;n++){const c=CODES[n-k.from],t=c?.replace('Key','').replace('Semicolon',';').replace('Quote',"'")||'',l=k.label(n,v),W1=WHITE.includes(n%12);
-  out.push(`<button class="${W1?'w':'b'}" data-n="${n}" tabindex="${n===k.from?0:-1}" aria-label="${NAME[n%12]} key${W1?', plays '+esc(l):', a richer chord'}"${W1?'':` style="left:${w/W_*100}%;width:${62/W_}%"`}><span>${esc(l)}</span><kbd>${t}</kbd></button>`);if(W1)w++}
- $('kb').innerHTML=out.join('')}
-function setPar(i,value){V_()[i]=value;send({type:'param',index:i,value})}
-for(const id of ['set','more'])$(id).addEventListener('input',e=>{const i=+e.target.id.slice(3),p=I().params[i];if(!p)return;const x=e.target;
- setPar(i,p.kind==='choice'?+x.value:p.kind==='switch'?+x.checked:p.min+(p.max-p.min)*(x.value/1000)**p.skew);
- if(p.kind==='knob')$('o'+i).textContent=Math.round(V_()[i])+' '+p.unit;else if(p.mine){keyboard();shown='';keysUI()}
- if(p.kind==='choice')x.blur();save()});
-$('set').addEventListener('click',e=>{if(e.target.id!=='opener')return;const o=dock.classList.toggle('open');e.target.setAttribute('aria-expanded',o);e.target.textContent=o?'Fewer controls':'All controls'});
-{const kb=$('kb'),noteAt=(x,y)=>{const b=document.elementFromPoint(x,y)?.closest('#kb button');return b?+b.dataset.n:null};
- kb.addEventListener('pointerdown',e=>{const n=noteAt(e.clientX,e.clientY);if(n==null||e.button)return;e.preventDefault();kb.setPointerCapture(e.pointerId);press('p'+e.pointerId,n)});
- kb.addEventListener('pointermove',e=>{const w='p'+e.pointerId;if(!held.has(w))return;const n=noteAt(e.clientX,e.clientY);if(n!=null)press(w,n)});
- for(const t of ['pointerup','pointercancel','lostpointercapture'])kb.addEventListener(t,e=>release('p'+e.pointerId));
- kb.addEventListener('contextmenu',e=>e.preventDefault());
- kb.addEventListener('keydown',e=>{const b=e.target.closest('button');if(!b)return;if(e.key===' '||e.key==='Enter'){e.preventDefault();if(!e.repeat)press('space',+b.dataset.n)}
-  const s=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0,t=s&&kb.querySelector(`[data-n="${+b.dataset.n+s}"]`);if(t){e.preventDefault();b.tabIndex=-1;t.tabIndex=0;t.focus()}});
- addEventListener('keydown',e=>{const i=CODES.indexOf(e.code);if(i<0||!inst()||!seen||e.repeat||e.metaKey||e.ctrlKey||e.altKey||e.target.matches?.('select,textarea,input[type=text]'))return;if(kb.querySelector(`[data-n="${kit().from+i}"]`)){press(e.code,kit().from+i);e.preventDefault()}});
- addEventListener('keyup',e=>{release(e.code);if(e.key===' '||e.key==='Enter')release('space')});
- for(const t of ['blur','pagehide'])addEventListener(t,allOff);
- document.addEventListener('visibilitychange',()=>document.hidden&&allOff());
- addEventListener('resize',()=>{if(inst()&&wide!==(innerWidth<=640?8:15)){allOff();keyboard();shown='';keysUI()}})}
-/* position in the loop, 0 to 1, and the loudness there from the clip's real peaks */
-const posNow=()=>playing?((Math.max(0,ac.currentTime-(ac.outputLatency||0)-t0)/span(demo()))%1):calm.matches?.12:(performance.now()/1000/span(demo()))%1;
-const at=(d,w,x)=>{const p=(w||!d.off?d.on:d.off).p;return p[Math.min(p.length-1,Math.floor(x*p.length))]};
-
-/* ---------- controls ---------- */
-$('tabs').innerHTML=DEMOS.map((p,i)=>`<button data-p="${i}">${esc(p.name)}</button>`).join('')+'<div class="tools"><label for="vol">Volume<input type="range" id="vol" min="0" max="100" value="50"></label></div>';
-const what=d=>d.about?`${d.about}, on ${d.title}`:d.title;
-$('list').innerHTML=DEMOS.map((p,i)=>`<article class="plug"><div><p class="state">Version ${esc(p.version)}, not out yet</p><h3>${esc(p.name)}</h3><p>${esc(p.description)}</p><button data-try="${i}">${p.type==='instrument'?'Play it yourself':'Hear '+esc(p.name)}</button><button class="add" data-add="${i}" aria-pressed="false">Add to download</button></div><div class="wave"><canvas${p.demos[0].off?'':` role="img" aria-label="${esc(p.name)} waveform"`}></canvas>${p.demos[0].off?`<input type="range" id="cmp${i}" min="0" max="100" value="50" aria-label="${esc(p.name)}: compare without and with the effect"><span>Without</span><span>With ${esc(p.name)}</span>`:`<span>${esc(p.demos[0].title)}, played through ${esc(p.name)}</span>`}</div><div class="presets"><b>Presets</b>${p.demos.map((d,k)=>p.demos.findIndex(e=>e.preset===d.preset)===k?`<button data-try="${i}" data-d="${k}">${esc(d.preset)}</button>`:'').join('')}</div><details><summary>What's new in ${esc(p.version)}</summary><dl>${LOG.map(l=>`<dt>${l[0]}</dt><dd>${l[1]}</dd>`).join('')}</dl></details></article>`).join('');
-$('songs').innerHTML=[...new Set(DEMOS.flatMap(p=>p.demos).filter(d=>d.url).map(credit))].map(c=>`<li>${c}</li>`).join('');
-function paint(){const c=PAL[C],s=(k,v)=>document.documentElement.style.setProperty(k,v);(lit()?c.on:c.off).forEach((v,i)=>root.style.setProperty('--g'+i,v));s('--ink',c.ink);s('--deep',c.deep);s('--v0',c.viv[0]);s('--v1',c.viv[1]);s('--tint',c.off[1]);if(R)tint();waves()}
-function ui(){
- const P=DEMOS[S.p],d=demo();paint();
- document.querySelectorAll('[data-p]').forEach((b,i)=>b.setAttribute('aria-pressed',i===S.p));
- $('fx').disabled=inst();$('fx').setAttribute('aria-checked',wetNow());$('fx').lastElementChild.textContent=inst()?'Always on':`${P.name} is ${S.on?'on':'off'}`;
- $('now').innerHTML=`<b>${esc(d.title)}</b><span>${credit(d)}</span>${d.about?`<span>Inspired by ${esc(d.preset)}, not endorsed by them</span>`:''}`;
- if($('demos').dataset.p!==''+S.p){$('demos').dataset.p=S.p;$('demos').innerHTML=P.demos.map((e,i)=>`<label for="d${i}"><input type="radio" name="demo" id="d${i}" value="${i}"><b>${esc(e.preset)}</b><span>${esc(inst()?e.about:what(e))}</span></label>`).join('');$('demos').scrollTop=0}
- const r=$('d'+S.d[S.p]),L=r.parentNode,B=$('demos');r.checked=true;if(L.offsetTop<B.scrollTop||L.offsetTop+L.offsetHeight>B.scrollTop+B.clientHeight)B.scrollTop=L.offsetTop-44;
-}
-/* a preset changes the sound and leaves the visitor's key and scale alone */
-function usePreset(){const d=demo(),q=I().presets.find(x=>x.name===(d.about||d.preset));q?.values.forEach((x,i)=>{if(!I().params[i].mine)setPar(i,x)})}
-const save=()=>window.claude?.hot?.snapshot?.(()=>({p:S.p,on:S.on,d:S.d,c:C,k:picker.get()}));
-function pick(p,d=S.d[p],go=playing){const same=p===S.p&&d===S.d[p],moved=p!==S.p;if(moved&&inst())allOff();S.p=p;S.d[p]=d;if(inst()&&!same)usePreset();if(moved)node=null;ui();if(moved||inst())instUI();if(inst()&&ac)synth().catch(()=>{});save();if(!same||go!==playing){blend();if(go)setPlay(true)}}
-function toggle(){S.on=!S.on;blend();ui();kickV+=.5;save()}
-$('hues').innerHTML=PAL.map((c,i)=>`<label for="h${i}"><input type="radio" name="hue" id="h${i}" value="${i}"${i?'':' checked'} style="background:linear-gradient(90deg,${c.on})">${c.n}</label>`).join('');
-$('hues').onchange=e=>{C=+e.target.value;paint();save();try{localStorage.setItem('hue',PAL[C].n)}catch{}};
-$('tabs').onclick=e=>{const b=e.target.closest('[data-p]');if(b)pick(+b.dataset.p)};
-$('demos').onchange=e=>pick(S.p,+e.target.value);
-$('vol').oninput=e=>{vol=e.target.value/100;if(ac)out.gain.setTargetAtTime(vol*vol,ac.currentTime,.03)};
-$('play').onclick=()=>playing||$('play').lastElementChild.textContent==='Loading'?setPlayOff():setPlay(true);
-$('fx').onclick=toggle;
-$('list').onclick=e=>{const b=e.target.closest('[data-try]');if(!b)return;const p=+b.dataset.try;if(!S.on&&DEMOS[p].type!=='instrument')toggle();const own=DEMOS[p].type==='instrument'&&!b.dataset.d;if(own)setPlayOff();pick(p,b.dataset.d?+b.dataset.d:undefined,!own);$('top').scrollIntoView();(own?$('kb').firstElementChild:$('play')).focus({preventScroll:true})};
-$('list').oninput=()=>waves();
-const picker=setupPicker(DEMOS,()=>save());
-$('copy').onclick=async()=>{let m='Copied';try{await navigator.clipboard.writeText($('path').textContent)}catch{const r=document.createRange();r.selectNodeContents($('path'));getSelection().removeAllRanges();getSelection().addRange(r);m='Selected, press ⌘C'}$('copy').textContent=m;setTimeout(()=>$('copy').textContent='Copy path',1800)};
-
-/* ---------- drawings, all from the clips' real peaks ---------- */
-function fit(c,d=Math.min(devicePixelRatio||1,2)){const w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h}const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,c.clientWidth,c.clientHeight);return x}
-const top_=d=>Math.max(...d.on.p,...(d.off?d.off.p:[0]));
-function waves(){document.querySelectorAll('.wave').forEach((el,i)=>{
- const c=el.firstElementChild,x=fit(c),w=c.clientWidth,h=c.clientHeight,d=DEMOS[i].demos[0],R=el.querySelector('input'),cut=R?R.value/100*w:-9,n=Math.floor(w/7),m=top_(d);x.fillStyle=x.strokeStyle=PAL[C].ink;x.lineWidth=1.5;
- for(let k=0;k<n;k++){const X=k*7,on=X>cut,H=Math.max(4,at(d,on,k/n)/m*(h-34)),y=(h+28-H)/2;on?x.fillRect(X,y,5,H):x.strokeRect(X+.75,y,3.5,H)}
- if(!R)return;x.fillRect(cut-1.5,28,3,h);x.save();x.translate(clamp(cut,12,w-12),h/2+10);x.rotate(Math.PI/4);x.fillRect(-11,-11,22,22);x.fillStyle='#fff';x.fillRect(-4,-4,8,8);x.restore()})}
-function scope(pos){const c=$('scope'),x=fit(c),w=c.clientWidth,h=c.clientHeight,d=demo(),m=top_(d),on=wetNow(),V=x.createLinearGradient(0,0,w,0);PAL[C].viv.forEach((v,i)=>V.addColorStop(i,v));
- for(let X=0;X<w;X+=4){if(on&&d.off){x.fillStyle='#dcdce0';const G=at(d,false,X/w)/m*(h-3);x.fillRect(X,h-G,3,G)}const H=Math.max(3,at(d,on,X/w)/m*(h-3));x.fillStyle=on?V:'#b9b9c6';x.fillRect(X,h-H,3,H)}
- x.fillStyle=PAL[C].ink;x.fillRect(pos*w-1,0,3,h);x.fillRect(0,h-2,w,2)}
-
-/* ---------- star ---------- */
-const VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
-const RINGS=`precision highp float;uniform vec2 uC;uniform float uS,uT,uB,uW,uP,uV;uniform vec3 uA[4],uZ[4];
-vec3 ramp(vec3 c[4],float t){t*=3.;return t<1.?mix(c[0],c[1],t):t<2.?mix(c[1],c[2],t-1.):mix(c[2],c[3],t-2.);}
-float bay(vec2 p){p=mod(floor(p),4.);float a=mod(p.x+p.y,2.),b=mod(floor(p.x/2.)+floor(p.y/2.),2.);vec2 q=mod(p,2.),r=floor(p/2.);
- return (mod(q.x*2.+q.y*3.-4.*q.x*q.y+4.,4.)*4.+mod(r.x*2.+r.y*3.-4.*r.x*r.y+4.,4.)+.5)/16.;}
-void main(){vec2 p=(gl_FragCoord.xy-uC)/uS;float r=length(p),a=atan(p.y,p.x),d=bay(gl_FragCoord.xy);
- float T=uT*.1;vec2 w=p*vec2(.55,.8);w+=.38*vec2(sin(w.y*2.1+T*1.7),cos(w.x*1.8-T*1.3));w+=.2*vec2(sin(w.y*4.3-T*2.),cos(w.x*3.7+T*2.3));
- float f=.5+.5*sin(w.x*1.25+w.y*1.5+T);
- float petal=.5+.5*cos(a*8.+sin(r*5.-uT*.5)*1.4+uT*.12),v=.5+.5*sin(r*19.-uT*1.6+petal*2.6);v*=smoothstep(2.7,.35,r)*(.3+.32*petal);
- v+=exp(-pow((r-uB*2.6)*7.,2.))*(1.-uB)*.75*uP;
- f+=(v-.2)*.34;f*=smoothstep(0.,.3,gl_FragCoord.y/uV);
- f=clamp(floor(f*9.+d)/9.,0.,1.);
- float on=step(r+(d-.5)*.7+.16*sin(a*5.+uT),uW);
- gl_FragColor=vec4(mix(ramp(uA,f),ramp(uZ,f),on),1.);}`;
-const STAR=`precision highp float;uniform vec2 uC,uR;uniform float uS,uT,uK,uW,uG,uA,uM;uniform mat3 uRot;uniform vec2 uL;uniform vec3 uH[4],uD;
-float smin(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
-float cone(vec3 p,vec3 d,float l,float r1,float r2){float y=dot(p,d),x=length(p-d*y),b=(r1-r2)/l,a=sqrt(1.-b*b),k=dot(vec2(-b,a),vec2(x,y));
- k=dot(vec2(x,y),vec2(-b,a));if(k<0.)return length(vec2(x,y))-r1;if(k>a*l)return length(vec2(x,y-l))-r2;return dot(vec2(x,y),vec2(a,b))-r1;}
-float shape(vec3 p,float m){
- if(m<.5){vec3 q=abs(p);float k=.2+uK*.1;float d=length(p)-.2;
-  d=smin(d,cone(q,vec3(0.,1.,0.),1.06+uK*.18,.17,.006),k);d=smin(d,cone(q,vec3(1.,0.,0.),.98+uK*.18,.17,.006),k);
-  d=smin(d,cone(q,vec3(.7071,.7071,0.),.56+uK*.2,.12,.006),k);d=smin(d,cone(q,vec3(0.,0.,1.),.5,.14,.01),k);return d;}
- if(m<1.5){float d=9.;for(int i=0;i<7;i++){float f=float(i)-3.;vec3 q=p-vec3(sin(f*2.1+uT*1.3)*.11*(1.+uK),f*.225*(1.+uK*.2),0.);float r=.74-abs(f)*.075;
-   vec2 w=vec2(length(q.xz)-r+.05,abs(q.y)-.026);d=min(d,length(max(w,0.))+min(max(w.x,w.y),0.)-.05);}return d;}
- vec3 q=p;float a=atan(q.y,q.x);float d=length(vec2(length(q.xy)-.74-uK*.05,q.z))-.12-.055*sin(a*5.+uT);
- q.yz=mat2(.5,-.866,.866,.5)*q.yz;d=smin(d,length(vec2(length(q.xy)-.98,q.z))-.028,.1);
- return smin(d,length(p)-.2-.1*uK,.16);}
-float map(vec3 p){p=uRot*p;p+=.022*(1.+uK*2.)*sin(p.yzx*5.5+uT*1.7);
- float a=shape(p,uA);if(uM>.001){float b=shape(p,uG);a=mix(a,b,uM);a-=.12*uM*(1.-uM);}return a;}
-vec3 nor(vec3 p){vec2 e=vec2(.0025,-.0025);return normalize(e.xyy*map(p+e.xyy)+e.yyx*map(p+e.yyx)+e.yxy*map(p+e.yxy)+e.xxx*map(p+e.xxx));}
-float env(vec3 d){float y=d.y+.22*sin(d.x*3.2+uT*.35)+.1*sin(d.x*8.+d.z*4.);
- float v=mix(.015,1.,smoothstep(.02,.42,y))*mix(1.,.62,smoothstep(.55,1.,y));
- v+=smoothstep(-.2,-.75,y)*.75;v+=smoothstep(.86,.95,sin(d.x*4.+d.y*6.+1.))*.7;v+=pow(max(dot(d,normalize(vec3(uL,.9))),0.),24.)*1.6;return v;}
-void main(){vec2 uv=(gl_FragCoord.xy-uC)/uS;
- float row=floor(uv.y*13.),gl=fract(sin(row*91.7+floor(uT*18.))*4375.5);uv.x+=(gl-.5)*step(.72,gl)*uK*uW*.42;
- vec3 ro=vec3(0.,0.,5.),rd=normalize(vec3(uv,-5.));float t=3.2,md=9.,mt=t;bool hit=false;
- if(length(uv)>1.5){gl_FragColor=vec4(0.);return;}
- for(int i=0;i<72;i++){float d=map(ro+rd*t);if(d<md){md=d;mt=t;}if(d<.0015){hit=true;break;}t+=d*.8;if(t>6.7)break;}
- float px=1.6/uS,al=hit?1.:1.-smoothstep(0.,px,md);if(al<=0.){gl_FragColor=vec4(0.);return;}
- vec3 p=ro+rd*(hit?t:mt),n=nor(p),r=reflect(rd,n);float f=pow(1.-max(dot(n,-rd),0.),3.);
- vec3 c=vec3(env(r+vec3(.07,.03,0.)),env(r),env(r-vec3(.07,.03,0.)));
- float g=clamp(.5+.55*sin(r.x*1.7+r.y*2.3+uT*.3),0.,1.)*3.;vec3 h=g<1.?mix(uH[0],uH[1],g):g<2.?mix(uH[1],uH[2],g-1.):mix(uH[2],uH[3],g-2.);
- c=mix(uD*.35,vec3(1.),clamp(c,0.,1.3))*mix(vec3(1.),h*1.12,mix(.35,.8,uW)*smoothstep(.75,-.25,r.y));c=mix(c,uD*.4,f*.5);
- c=c/(1.+c*.12);gl_FragColor=vec4(clamp(c,0.,1.)*al,al);}`;
-function glOn(c,fs,alpha){const g=c.getContext('webgl',{alpha,antialias:false,premultipliedAlpha:true});if(!g)return null;
- const sh=(t,s)=>{const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);if(!g.getShaderParameter(o,g.COMPILE_STATUS))console.error(g.getShaderInfoLog(o));return o};
- const p=g.createProgram();g.attachShader(p,sh(g.VERTEX_SHADER,VS));g.attachShader(p,sh(g.FRAGMENT_SHADER,fs));g.linkProgram(p);g.useProgram(p);
- g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.bindAttribLocation(p,0,'a');const l=g.getAttribLocation(p,'a');g.enableVertexAttribArray(l);g.vertexAttribPointer(l,2,g.FLOAT,false,0,0);
- const m={};return {c,g,set:(n,v)=>{g.useProgram(p);g.uniform3fv(g.getUniformLocation(p,n),v)},u:(n,...v)=>{const L=m[n]??=g.getUniformLocation(p,n);v.length>1?g.uniform2f(L,...v):v[0].length?g.uniformMatrix3fv(L,false,v[0]):g.uniform1f(L,v[0])},
-  draw:()=>{g.viewport(0,0,c.width,c.height);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.drawArrays(g.TRIANGLES,0,3)}}}
-const R=glOn($('rings'),RINGS,false),G=glOn($('star'),STAR,true),hero=$('top'),dock=document.querySelector('.dock'),words=document.querySelectorAll('.word span');
-const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
-function tint(){const c=PAL[C];R.set('uA',c.off.flatMap(rgb));R.set('uZ',c.on.flatMap(rgb));G?.set('uH',c.on.flatMap(rgb));G?.set('uD',rgb(c.deep))}
-let W=0,H=0,cx=0,cy=0,sc=1,q=Math.min(devicePixelRatio||1,1.5),kickV=0,kick_=0,yaw=.35,pitch=-.15,vy=0,vp=0,mx=0,my=0,wipe=0,from=0,to=0,soft=.5,morph=1,slow=0,seen=true,lastB=0;
-function size(){W=hero.clientWidth;H=hero.clientHeight;const d=dock.offsetHeight+20;hero.style.setProperty('--dock',d+'px');const top=document.querySelector('nav').offsetHeight-8,free=H-d-top-(W>640?0:52);
- // the title shrinks before it can reach the line of text under it
- if(W>640)document.querySelector('.word').style.fontSize=Math.min(W*.31,H*.46,(H-d-22-document.querySelector('.pitch').offsetHeight-words[0].offsetTop-26)/.82)+'px';else document.querySelector('.word').style.fontSize='';
-cx=W*(W>640?.5:.52);cy=top+free/2;sc=Math.min(W*(W>640?.36:.42),free*.46);
- $('rings').width=Math.ceil(W/4);$('rings').height=Math.ceil(H/4);$('star').width=W*q;$('star').height=H*q;waves()}
-new ResizeObserver(size).observe(hero);new ResizeObserver(size).observe(dock);new IntersectionObserver(e=>{seen=e[0].isIntersecting}).observe(hero);
-/* touch the star: drag to spin, tap for a note */
-let drag=null;
-hero.addEventListener('pointerdown',e=>{if(e.target.closest('.dock,nav'))return;drag={x:e.clientX,y:e.clientY,m:0};hero.setPointerCapture(e.pointerId)});
-hero.addEventListener('pointermove',e=>{const r=hero.getBoundingClientRect();mx=clamp((e.clientX-r.left-cx)/W*2,-1,1);my=clamp((e.clientY-r.top-cy)/H*2,-1,1);
- if(drag){const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.m+=Math.abs(dx)+Math.abs(dy);vy=dx*.007;vp=dy*.007;yaw+=vy;pitch+=vp;drag.x=e.clientX;drag.y=e.clientY}});
-hero.addEventListener('pointerup',e=>{if(drag&&drag.m<8){audio();ac.resume();const n=[60,62,64,67,69,72,74,76,79,84],i=clamp(Math.floor(e.clientX/innerWidth*10),0,9);
-  piano(n[i],ac.currentTime+.02);kickV+=.55;for(let k=0;k<14;k++)spark(e.clientX,e.clientY,5)}drag=null});
-hero.addEventListener('pointercancel',()=>drag=null);
-/* pixel sparkles behind the pointer */
-const T=$('trail'),sp=[];let dirty=false;
-const spark=(x,y,f)=>{if(!calm.matches&&sp.length<90)sp.push({x,y,vx:(Math.random()-.5)*f,vy:(Math.random()-.5)*f-.3,l:1,s:1+Math.floor(Math.random()*3)})};
-let far=0;addEventListener('pointermove',e=>{if(e.pointerType!=='mouse')return;far+=Math.abs(e.movementX)+Math.abs(e.movementY);if(far>34){far=0;spark(e.clientX,e.clientY,1.2)}});
-function sparks(){if(!sp.length&&!dirty)return;const x=fit(T,1);dirty=sp.length>0;for(let i=sp.length-1;i>=0;i--){const s=sp[i];s.x+=s.vx;s.y+=s.vy;s.l-=.026;if(s.l<=0){sp.splice(i,1);continue}
-  const u=4,n=Math.ceil(s.s*s.l),X=Math.round(s.x/u)*u,Y=Math.round(s.y/u)*u;x.fillStyle=PAL[C].ink;x.fillRect(X-n*u,Y,(2*n+1)*u,u);x.fillRect(X,Y-n*u,u,(2*n+1)*u);x.fillStyle='#fff';x.fillRect(X,Y,u,u)}}
-let prev=0,was=false;
-const level=()=>{if(!an)return 0;an.getFloatTimeDomainData(anBuf);let m=0;for(const x of anBuf)m=Math.max(m,Math.abs(x));return Math.min(1,m*2.4)};
-function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-prev)/1000);prev=now;sparks();if(!seen||!W)return;
- const still=calm.matches,time=still?2:now/1000,pos=posNow(),b=pos*demo().beats,ph=b%1,lvl=inst()?level():at(demo(),wetNow(),pos)/top_(demo());if(inst()&&riff)keysUI();if(lit()!==was){was=lit();paint()}
- if(Math.floor(b)!==lastB){lastB=Math.floor(b);if(playing)kickV+=.55*lvl}
- kick_+=(kickV-kick_)*Math.min(1,dt*38);kickV*=Math.exp(-dt*8.5);const K=still?0:Math.min(1,kick_+(playing?0:.035*Math.sin(time*1.7)+.035));
- if(!drag){yaw+=vy;pitch+=vp;vy*=.95;vp*=.95;pitch+=(-.12-pitch)*dt*.9;yaw+=(Math.round(yaw/Math.PI)*Math.PI+.42*Math.sin(time*.5)-yaw)*dt*.9}
- wipe=lit()?Math.min(4,wipe+(still?4:dt*(1.2+wipe*4))):Math.max(0,wipe-(still?4:dt*(2+wipe*4)));
- if(SHAPE[S.p]!==to&&morph>=1){from=to;to=SHAPE[S.p];morph=0}if(morph<1)morph=Math.min(1,morph+(still?1:dt*2.4));const M=morph*morph*(3-2*morph);
- soft+=(lvl-soft)*Math.min(1,dt*22);const s2=sc*(still?1:playing||inst()&&held.size?mix(.74,1.02,soft):mix(.94,1,soft));
- if(R){R.u('uC',cx/4,(H-cy)/4);R.u('uS',sc/4);R.u('uT',time);R.u('uB',ph);R.u('uV',Math.ceil(H/4));R.u('uW',wipe);R.u('uP',still?0:playing?1:.35);R.draw()}
- if(G){const Y=yaw+mx*.3,X=pitch+my*.25,c=Math.cos,s=Math.sin,z=.12*Math.sin(time*.4);
-  const a=c(Y),d=s(Y),e=c(X),f=s(X),k=c(z),l=s(z);
-  G.u('uRot',[a*k+d*f*l,e*l,-d*k+a*f*l,-a*l+d*f*k,e*k,d*l+a*f*k,d*e,-f,a*e]);
-  G.u('uC',cx*q,(H-cy)*q);G.u('uS',s2*q);G.u('uT',time);G.u('uK',K);G.u('uW',clamp(wipe,0,1));G.u('uA',from);G.u('uG',to);G.u('uM',M);G.u('uL',mx,-my);G.draw()}
- if(!still){const o=playing&&wetNow()?mix(.92,1.01,soft):1+K*.03;words[0].style.transform=`translate(${-mx*10}px,${-my*8}px) scale(${o})`;words[1].style.transform=`translate(${mx*14}px,${my*8}px) scale(${o})`}
- scope(pos);
- if(dt>.028&&!document.hidden){if(++slow>40&&q>.5){q=Math.max(.5,q*.8);slow=0;size()}}else slow=Math.max(0,slow-1);
-}
-function start(d){try{C=Math.max(0,PAL.findIndex(c=>c.n===localStorage.getItem('hue')))}catch{}if(d&&Array.isArray(d.d)&&d.d.length===DEMOS.length){S.p=clamp(d.p|0,0,DEMOS.length-1);S.on=!!d.on;S.d=d.d.map((x,i)=>clamp(x|0,0,DEMOS[i].demos.length-1));from=to=SHAPE[S.p];if(d.c!=null)C=clamp(d.c|0,0,PAL.length-1)}$('h'+C).checked=true;picker.set(d?.k);if(inst())usePreset();ui();instUI();size();document.fonts?.ready.then(size);requestAnimationFrame(frame)}
-window.claude?.hot?.ready?window.claude.hot.ready(start):start();
-}
-</script>
-</body>
+    <script src="demos.js"></script>
+    <script src="instruments.js"></script>
+    <script src="downloads.js"></script>
+    <script src="pkg.js"></script>
+    <script type="module" src="js/main.js"></script>
+  </body>
 </html>

@@ -1,36 +1,114 @@
-"""Make the copy of the site that Cloudflare Pages serves: python3 build.py <website dir> <out dir>
+"""Makes the copy of the site that Cloudflare Pages serves: python3 build.py <website dir> <out dir>
+
 Stops with an error if anything the page needs is missing, so a broken site is never put online."""
-import re, shutil, sys
+
+import re
+import shutil
+import sys
 from pathlib import Path
-src, out = Path(sys.argv[1]), Path(sys.argv[2])
-D = "Free, open-source Audio Units for GarageBand. Hear each one off, then on."
-STAR = "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23b34fb0' d='M8 0l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'/%3E%3C/svg%3E"
-html = (src/"index.html").read_text()
-html, n = re.subn(r'<meta name="claude:search"[^>]*>', f'''<meta name="description" content="{D}">
-<meta property="og:title" content="kaiho.wav">
-<meta property="og:description" content="{D}">
-<link rel="icon" href="data:image/svg+xml,{STAR}">''', html)
-assert n == 1
-used = sorted(set(re.findall(r'[\w-]+\.mp3', (src/"demos.js").read_text())))
-(out/"audio").mkdir(parents=True, exist_ok=True)
-(out/"index.html").write_text(html)
-shutil.copyfile(src/"demos.js", out/"demos.js")
-for f in ("instruments.js", "downloads.js", "pkg.js", "picker.js", "picker.css"): shutil.copyfile(src/f, out/f)
-if (src/"downloads").is_dir(): shutil.copytree(src/"downloads", out/"downloads", dirs_exist_ok=True)
-shutil.copytree(src/"instruments", out/"instruments", dirs_exist_ok=True)
-for f in used: shutil.copyfile(src/"audio"/f, out/"audio"/f)
-(out/"404.html").write_text('''<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found | kaiho.wav</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:1rem;padding:1.5rem;background:linear-gradient(135deg,#ffc1bd,#f5a0ee 40%,#9dbcff 70%,#5ce6f9);color:#0d1c42;font:1.1rem system-ui,sans-serif}h1,p{margin:0}a{color:inherit}</style>
-<h1>There's nothing at this address.</h1><p><a href="/">Go to kaiho.wav</a></p></html>''')
-(out/"_headers").write_text('''/*
-  X-Content-Type-Options: nosniff
-  X-Frame-Options: DENY
-  Referrer-Policy: strict-origin-when-cross-origin
-/audio/*
-  Cache-Control: public, max-age=86400
-''')
-for f in re.findall(r'"file":"([\w-]+)"', (src/"instruments.js").read_text()): assert (out/"instruments"/f"{f}.wasm").stat().st_size > 1000, f
-for f in re.findall(r"file:'([^']+\.pkg)'", (src/"downloads.js").read_text().split('*/')[1]): assert (out/"downloads"/f).stat().st_size > 1000, f
-big = [p.name for p in out.rglob("*") if p.is_file() and p.stat().st_size > 25 * 2**20]
-assert used and not big, big                       # Cloudflare's limit is 25 MiB a file
-print(len(used), "clips, ready in", out)
+
+FILES = ("404.html", "_headers", "demos.js", "instruments.js", "downloads.js", "pkg.js")
+FOLDERS = ("css", "js", "instruments")
+
+DESCRIPTION = "Free, open-source Audio Units for GarageBand. Hear each one off, then on."
+STAR_ICON = (
+    "data:image/svg+xml,"
+    "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E"
+    "%3Cpath fill='%23b34fb0' d='M8 0l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'/%3E%3C/svg%3E"
+)
+HEAD_TAGS = f"""<meta name="description" content="{DESCRIPTION}">
+    <meta property="og:title" content="kaiho.wav">
+    <meta property="og:description" content="{DESCRIPTION}">
+    <link rel="icon" href="{STAR_ICON}">"""
+
+SMALLEST_DOWNLOAD_BYTES = 1000
+CLOUDFLARE_LARGEST_FILE_BYTES = 25 * 2**20
+
+
+def require(condition, problem):
+    if not condition:
+        sys.exit(f"Not built: {problem}")
+
+
+def build_page(source, out):
+    """Swaps the description for claude.ai previews for the one search engines and links need."""
+    html = (source / "index.html").read_text()
+    html, replaced = re.subn(r'<meta\s+name="claude:search"[^>]*>', HEAD_TAGS, html)
+    require(replaced == 1, "index.html needs exactly one claude:search tag")
+    # Scripts import each other, so without these the browser finds them one step at a time.
+    preloads = [
+        f'    <link rel="modulepreload" href="{script.relative_to(source).as_posix()}">\n'
+        for script in sorted((source / "js").rglob("*.js"))
+    ]
+    require("  </head>" in html, "index.html has no </head>")
+    html = html.replace("  </head>", "".join(preloads) + "  </head>", 1)
+    (out / "index.html").write_text(html)
+
+
+def copy_files(source, out):
+    for name in FILES:
+        shutil.copyfile(source / name, out / name)
+    for name in FOLDERS:
+        shutil.copytree(source / name, out / name, dirs_exist_ok=True)
+    if (source / "downloads").is_dir():
+        shutil.copytree(source / "downloads", out / "downloads", dirs_exist_ok=True)
+
+
+def copy_clips(source, out):
+    """Copies only the clips the page plays, and returns how many there are."""
+    clips = set(re.findall(r"[\w-]+\.mp3", (source / "demos.js").read_text()))
+    require(clips, "demos.js lists no clips")
+    (out / "audio").mkdir(exist_ok=True)
+    for clip in clips:
+        shutil.copyfile(source / "audio" / clip, out / "audio" / clip)
+    return len(clips)
+
+
+def check_instruments(out):
+    for name in re.findall(r'"file":"([\w-]+)"', (out / "instruments.js").read_text()):
+        check_size(out / "instruments" / f"{name}.wasm")
+
+
+def check_downloads(out):
+    script = (out / "downloads.js").read_text()
+    without_comments = re.sub(r"/\*.*?\*/", "", script, flags=re.DOTALL)
+    for name in re.findall(r"""file:\s*['"]([^'"]+\.pkg)['"]""", without_comments):
+        check_size(out / "downloads" / name)
+
+
+def check_size(path):
+    is_there = path.is_file() and path.stat().st_size > SMALLEST_DOWNLOAD_BYTES
+    require(is_there, f"{path} is missing or empty")
+
+
+def check_scripts(out):
+    """Checks that every file a script imports, or the page links to, was copied."""
+    for script in (out / "js").rglob("*.js"):
+        for path in re.findall(r"from '(\.[^']+)'", script.read_text()):
+            require((script.parent / path).is_file(), f"{script} imports {path}, which is missing")
+    page = (out / "index.html").read_text()
+    for path in re.findall(r'(?:href|src)="([\w./-]+)"', page):
+        require((out / path).is_file(), f"index.html uses {path}, which is missing")
+
+
+def check_file_sizes(out):
+    files = [path for path in out.rglob("*") if path.is_file()]
+    too_big = [path.name for path in files if path.stat().st_size > CLOUDFLARE_LARGEST_FILE_BYTES]
+    require(not too_big, f"Cloudflare only takes files up to 25 MiB: {too_big}")
+
+
+def main():
+    source, out = map(Path, sys.argv[1:3])
+    out.mkdir(parents=True, exist_ok=True)
+    build_page(source, out)
+    copy_files(source, out)
+    clip_count = copy_clips(source, out)
+    check_scripts(out)
+    check_instruments(out)
+    check_downloads(out)
+    check_file_sizes(out)
+    print(clip_count, "clips, ready in", out)
+
+
+if __name__ == "__main__":
+    main()
