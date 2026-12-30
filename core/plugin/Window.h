@@ -247,6 +247,13 @@ private:
   int mShown = kNotDrawnYet;
 };
 
+#if PLUG_CATCHES_NOTES
+#include "CaughtNotes.h"
+using PluginDisplay = CaughtNotes;
+#else
+using PluginDisplay = Curve;
+#endif
+
 inline void addHeader(PLUG_CLASS_NAME& plugin, IGraphics* graphics, const IRECT& window) {
   const IRECT header = window.GetPadded(-look::kEdge, -look::kHeaderTop, -look::kEdge, 0)
                            .GetFromTop(look::kHeaderHeight - look::kHeaderTop);
@@ -260,7 +267,7 @@ inline void addDisplay(PLUG_CLASS_NAME& plugin, IGraphics* graphics, const IRECT
   const IRECT display = window.GetReducedFromTop(look::kDisplayTop)
                             .GetFromTop(look::kDisplayHeight)
                             .GetHPadded(-look::kEdge);
-  graphics->AttachControl(new Curve(display, plugin));
+  graphics->AttachControl(new PluginDisplay(display, plugin));
 }
 
 inline void addControls(IGraphics* graphics, const IRECT& window) {

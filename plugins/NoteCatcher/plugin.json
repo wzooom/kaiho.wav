@@ -2,6 +2,7 @@
   "name": "Note Catcher",
   "id": "NtCt",
   "type": "effect",
+  "catches_notes": true,
   "version": "0.1.0",
   "accent": "FFE14D",
   "tagline": "Hears the tune on a track and hands it back as notes",
