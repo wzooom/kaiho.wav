@@ -25,7 +25,7 @@ jobs:
   mac:
     name: Audio Units
     needs: sound          # Mac minutes cost ten times as much, so only spend them on code that passes
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 25   # a stuck build cannot eat the free allowance
     steps:
       - uses: actions/checkout@v4
