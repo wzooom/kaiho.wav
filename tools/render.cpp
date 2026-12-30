@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
     static const char* kinds[] = {"knob", "choice", "switch"};
     printf("{\"instrument\":%s,\"params\":[", D::kInstrument ? "true" : "false"); bool first = true;
     for (auto& p : D::kParams) {
-      printf("%s{\"name\":\"%s\",\"kind\":\"%s\",\"default\":%g,\"min\":%g,\"max\":%g,\"unit\":\"%s\",\"help\":\"%s\",\"choices\":[", first ? "" : ",", esc(p.name).c_str(), kinds[p.kind], p.def, p.min, p.max, esc(p.unit).c_str(), esc(p.help).c_str());
+      printf("%s{\"name\":\"%s\",\"kind\":\"%s\",\"default\":%g,\"min\":%g,\"max\":%g,\"skew\":%g,\"mine\":%s,\"unit\":\"%s\",\"help\":\"%s\",\"choices\":[", first ? "" : ",", esc(p.name).c_str(), kinds[p.kind], p.def, p.min, p.max, p.skew, p.mine ? "true" : "false", esc(p.unit).c_str(), esc(p.help).c_str());
       for (int i = 0; i < p.nChoices; ++i) printf("%s\"%s\"", i ? "," : "", esc(p.choices[i]).c_str());
       printf("]}"); first = false;
     }

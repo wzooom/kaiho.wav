@@ -111,7 +111,7 @@ public:
   double playhead() const { return mHeadShown; }
 
 private:
-  static constexpr long kNoSlot = -(1L << 40);
+  static constexpr long long kNoSlot = -(1LL << 40);
 
   struct Shape {
     double beats, attack, hold, release, power;            // times as fractions of one cycle
@@ -156,7 +156,7 @@ private:
 
       // The detector needs about 2 ms to be sure, so date the hit back by that much.
       const double beat = b.transport.beat + i * perSample - 0.002 * mSR * perSample;
-      const long slot = pump::KickBus::slotOf(beat);
+      const long long slot = pump::KickBus::slotOf(beat);
       if (slot != mOpenSlot) {
         // Replaying a section forgets hits that are no longer there.
         if (mOpenSlot != kNoSlot && slot == mOpenSlot + 1 && !mOpenHit && mWhole) timeline.erase(bus, mOpenSlot);
@@ -174,7 +174,7 @@ private:
   gs::SVF mLow[2], mKick;
   bool mPrimed = false, mArmed = true, mOpenHit = false, mWhole = false;
   double mFast = 0, mSlow = 0, mSince = 0, mFastUp = 0, mFastDown = 0, mSlowA = 0, mExpect = -1;
-  long mOpenSlot = kNoSlot;
+  long long mOpenSlot = kNoSlot;
   int mBus = 0;
 };
 using PluginDSP = PumpDSP;

@@ -27,9 +27,18 @@ the curve on its display, so there is no interface code to write.
     make check-<Name>     build and run every check
     make demos-<Name>     render the demo clips into out/demos/<Name>
 
+## Everything we offer can be tried on the website first
+
+A plugin is not finished until a visitor can hear what it does before downloading it. For an effect, that
+is the off and on clips from `demos.json`. For an instrument, or anything you play, it is a version people
+can play themselves: `tools/web.py` builds the plugin's real sound code for the browser and checks that it
+matches. If your plugin builds chords or notes from a key press, add `lastChord()` as in Easy Chords.
+
+    WASI_SDK=<folder> make web     browser builds of every plugin into out/web
+
 ## Sound code
 
-- Plain C++17 and `gs.h` only. No libraries, samples or copied code.
+- Plain C++17 and `gs.h` only. `long` is 32 bits in the browser: use `long long` for big counts. No libraries, samples or copied code.
 - In `process`: no allocation, locks, files, logging or exceptions. Allocate in `reset`.
 - Smooth anything a knob moves. Crossfade anything that jumps, restarts or switches.
 - The host may send any buffer size from 1 to 4096, at 44.1 to 96 kHz, mono or stereo.
@@ -48,6 +57,6 @@ the curve on its display, so there is no interface code to write.
 
 ## Done means
 
-Every check passes, your own tests would fail if the plugin's main job broke, the demos render
+Every check passes, there is a demo a visitor can try, `make web` matches, your own tests would fail if the plugin's main job broke, the demos render
 with nothing marked TOO LOUD, and you have reported anything you are unsure of. You cannot hear
 the result, so say what you measured, not that it sounds good.

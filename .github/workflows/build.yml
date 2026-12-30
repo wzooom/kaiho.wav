@@ -14,6 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make -k -j4 check-all
+      - name: Build for the website, and check it matches
+        run: |
+          curl -sSfL -o /tmp/sdk.tgz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-25.0-x86_64-linux.tar.gz
+          echo "52640dde13599bf127a95499e61d6d640256119456d1af8897ab6725bcf3d89c  /tmp/sdk.tgz" | sha256sum -c
+          tar xzf /tmp/sdk.tgz -C /tmp
+          WASI_SDK=/tmp/wasi-sdk-25.0-x86_64-linux make web
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: out/web, retention-days: 7 }
   mac:
     name: Audio Units
     needs: sound          # Mac minutes cost ten times as much, so only spend them on code that passes

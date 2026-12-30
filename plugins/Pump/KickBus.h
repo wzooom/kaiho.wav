@@ -23,15 +23,15 @@ public:
   static KickBus& get() { static KickBus bus; return bus; }
 
   void clear() { for (auto& c : mSlot) for (auto& s : c) s.store(kNone, std::memory_order_relaxed); }
-  static long slotOf(double beat) { return long(std::floor(beat * kPerBeat)); }
+  static long long slotOf(double beat) { return (long long)(std::floor(beat * kPerBeat)); }
 
   void write(int ch, double beat) { at(ch, slotOf(beat)).store(beat, std::memory_order_release); }
-  void erase(int ch, long slot) { at(ch, slot).store(kNone, std::memory_order_release); }
+  void erase(int ch, long long slot) { at(ch, slot).store(kNone, std::memory_order_release); }
 
   // Latest hit in (beat - span, beat], or kNone.
   double latest(int ch, double beat, double span) const {
-    const long last = slotOf(beat), first = slotOf(beat - span);
-    for (long s = last; s >= first; --s) {
+    const long long last = slotOf(beat), first = slotOf(beat - span);
+    for (long long s = last; s >= first; --s) {
       const double v = at(ch, s).load(std::memory_order_acquire);
       if (v != kNone && slotOf(v) == s && v <= beat && v > beat - span) return v;
     }
@@ -40,9 +40,9 @@ public:
 
 private:
   KickBus() { clear(); }
-  static int index(long s) { return int(((s % kSlots) + kSlots) % kSlots); }
-  std::atomic<double>& at(int ch, long s) { return mSlot[ch][index(s)]; }
-  const std::atomic<double>& at(int ch, long s) const { return mSlot[ch][index(s)]; }
+  static int index(long long s) { return int(((s % kSlots) + kSlots) % kSlots); }
+  std::atomic<double>& at(int ch, long long s) { return mSlot[ch][index(s)]; }
+  const std::atomic<double>& at(int ch, long long s) const { return mSlot[ch][index(s)]; }
   std::atomic<double> mSlot[kChannels][kSlots];
 };
 static_assert(std::atomic<double>::is_always_lock_free, "KickBus must be lock-free");

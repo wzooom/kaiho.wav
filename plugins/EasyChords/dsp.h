@@ -167,6 +167,7 @@ public:
     return 0.92 * sum / n;
   }
   double playhead() const { return mShownX; }
+  const Chord& lastChord() const { return mLast; }      // the website lights up these notes
 
   // For tests: notes sounding with a key or the pedal holding them, and voices in use.
   int heldVoices() const { int n = 0; for (auto& v : mVoice) n += (v.on && v.held) || v.next.wanted; return n; }
