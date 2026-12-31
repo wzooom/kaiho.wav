@@ -8,7 +8,7 @@ const BPM = 120;
 const SECONDS = 4;
 const FRAMES = SAMPLE_RATE * SECONDS;
 const BROWSER_BLOCK = 128;
-const SKIPPED_SECONDS = 0.03; // the limiter in the browser build fades in over the first 20 ms
+const SKIPPED_SECONDS = 0.03; // not compared: the browser build fades in over the first 20 ms
 
 const MAX_DIFFERENCE_DB = -60;
 const MAX_PEAK = 0.99;
@@ -112,11 +112,12 @@ function compare(output, expected) {
   let expectedEnergy = 0;
   let outputEnergy = 0;
   let peak = 0;
-  for (let i = 2 * SKIPPED_SECONDS * SAMPLE_RATE; i < output.length; i++) {
+  for (let i = 0; i < output.length; i++) {
+    peak = Math.max(peak, Math.abs(output[i]));
+    if (i < 2 * SKIPPED_SECONDS * SAMPLE_RATE) continue;
     differenceEnergy += (output[i] - expected[i]) ** 2;
     expectedEnergy += expected[i] ** 2;
     outputEnergy += output[i] ** 2;
-    peak = Math.max(peak, Math.abs(output[i]));
   }
   const isHeard = expectedEnergy > 0 && outputEnergy > 0;
   const differenceDb = 10 * Math.log10(differenceEnergy / expectedEnergy + 1e-20);

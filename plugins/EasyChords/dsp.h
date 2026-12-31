@@ -238,7 +238,9 @@ private:
 
   void followSong(const gs::Block& b) {
     const gs::Transport& song = b.transport;
-    const double step = song.beat - mExpectedBeat;
+    // A position that isn't a number says nothing, so assume the song just carried on.
+    const double beat = std::isfinite(song.beat) ? song.beat : mExpectedBeat;
+    const double step = beat - mExpectedBeat;
     const bool started = song.playing && !mWasPlaying;
     const bool stopped = !song.playing && mWasPlaying;
     const bool jumped = song.playing && mWasPlaying && (step < -0.05 || step > 0.25);
@@ -247,7 +249,7 @@ private:
     if (started || jumped)
       mHasLastChord = false;  // a section sounds the same each time
     mWasPlaying = song.playing;
-    mExpectedBeat = song.beat + b.frames * song.bpm / 60 / mSettings.sampleRate;
+    mExpectedBeat = beat + b.frames * song.usableBpm() / 60 / mSettings.sampleRate;
   }
 
   // The song has moved away from its note-offs, so end everything it was holding.
@@ -284,14 +286,12 @@ private:
   }
 
   void handleControl(int number, double value) {
-    constexpr int kSustainPedal = 64;
     constexpr int kAllSoundOff = 120;
-    constexpr int kAllNotesOff = 123;
-    if (number == kSustainPedal) {
+    if (number == gs::kSustainPedal) {
       mPedalDown = value >= 0.5;
       if (!mPedalDown)
         releasePedalNotes();
-    } else if (number == kAllNotesOff || number == kAllSoundOff) {
+    } else if (number == gs::kAllNotesOff || number == kAllSoundOff) {
       mPedalDown = false;
       for (auto& slot : mSlots) {
         slot.hasNext = false;

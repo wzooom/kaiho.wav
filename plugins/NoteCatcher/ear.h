@@ -45,11 +45,9 @@ public:
 
   Frame hear(const double* x) {
     Frame frame;
-    const double loudness = weightedLoudness(x);
-    if (loudness < kSilence)
+    frame.level = levelOf(x);
+    if (frame.level == 0)
       return frame;
-    const double db = 20 * std::log10(loudness);
-    frame.level = std::uint16_t(std::clamp((db + 120) * 256, 0.0, 65535.0));
     compareWithItself(x);
     const Match match = firstGoodMatch();
     if (match.strength <= 0)
@@ -59,6 +57,15 @@ public:
     frame.clarity = std::uint8_t(std::lround(255 * gs::clamp01(match.strength)));
     frame.fundamental = std::uint8_t(std::lround(255 * fundamentalShare(x, hz)));
     return frame;
+  }
+
+  // Frame::level for the first span() samples, or 0 for silence.
+  std::uint16_t levelOf(const double* x) const {
+    const double loudness = weightedLoudness(x);
+    if (loudness < kSilence)
+      return 0;
+    const double db = 20 * std::log10(loudness);
+    return std::uint16_t(std::clamp((db + 120) * 256, 0.0, 65535.0));
   }
 
 private:

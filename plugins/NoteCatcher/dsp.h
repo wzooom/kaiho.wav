@@ -4,13 +4,13 @@
 // Hears the tune on a track and hands it back as notes. The sound passes through untouched.
 //
 // Three parts work together:
-//   the tape      copies the sound as it plays, with its place in the song (tape.h)
+//   the tape      copies the sound whenever the song plays, with its place in the song (tape.h)
 //   the listener  turns the copy into notes, a little at a time, on the main thread (listener.h)
 //   the preview   plays the notes quietly along with the track, if asked to (preview.h)
 class NoteCatcherDSP {
 public:
   enum {
-    kCatch,
+    kHold,
     kKey,
     kScale,
     kSnapToKey,
@@ -33,9 +33,9 @@ public:
                                                "Third above", "Third below",  "Fifth above"};
 
   static constexpr gs::Param kParams[kNumParams] = {
-      gs::Param::toggle("Catch", false,
-                        "Turn it on and play the section once. "
-                        "The notes appear as it listens.")
+      gs::Param::toggle("Hold notes", false,
+                        "Keeps the notes as they are. "
+                        "When it's off, playing the song refreshes them.")
           .keep(),
       gs::Param::choice("Key", 0, kKeys, "The key of your song. Auto works it out from the notes.")
           .keep(),
@@ -60,10 +60,10 @@ public:
       gs::Param::knob("Preview level", -24, -40, -12, "dB", "How loud the preview is.").keep(),
   };
 
-  // Catch, key, scale and preview stay as they are when a preset is chosen.
+  // Hold, key, scale and preview stay as they are when a preset is chosen.
   // clang-format off
   static constexpr gs::Preset<kNumParams> kPresets[] = {
-    //                   cat key sca snap grid short sens oct harm pre level
+    //                  hold key sca snap grid short sens oct harm pre level
     {"Vocal Melody",     {0,  0,  0,  1,   0,  100,  50,  3,  0,   0,  -24}},
     {"Hummed Idea",      {0,  0,  0,  1,   2,  130,  70,  3,  0,   0,  -24}},
     {"Bassline",         {0,  0,  0,  1,   0,  70,   45,  3,  0,   0,  -24}},
@@ -74,14 +74,15 @@ public:
   // clang-format on
   static constexpr bool kInstrument = false;
 
-  // Takes are kept, because hosts call this whenever they like, even as playback stops.
+  // What has been heard is kept, because hosts call this whenever they like, even as playback
+  // stops.
   void reset(double sampleRate, int) {
     mTape.setRate(sampleRate);
     mPreview.reset(sampleRate);
   }
 
   void process(const gs::Block& block) {
-    mTape.record(block, block.params[kCatch] >= 0.5);
+    mTape.record(block, block.params[kHold] >= 0.5);
     for (int c = 0; c < block.channels; ++c) {
       if (block.out[c] != block.in[c])
         std::copy_n(block.in[c], block.frames, block.out[c]);
@@ -103,8 +104,8 @@ public:
     return gs::clamp01(0.42 + 0.025 * kTune[now] + 0.1 * octave);
   }
 
-  // How much of the five minutes is used, while it is recording.
-  double playhead() const { return mTape.fill(); }
+  // The window shows the notes instead of picture(), so there is nothing for it to move along.
+  double playhead() const { return -1; }
 
   // ---- For the window. Never two at once, like everything in the listener ----
 
@@ -125,13 +126,14 @@ public:
 
   // Call many times a second. Returns true while there is more to do.
   bool work(const double* params, double beatsPerBar = 4) {
-    return mListener.work(settingsFrom(params, beatsPerBar), params[kCatch] >= 0.5);
+    return mListener.work(settingsFrom(params, beatsPerBar), params[kHold] >= 0.5);
   }
 
-  // Does all of the work that is waiting, which can take half a second after a long take. Call it
-  // before save() and midiFile(), so that they hold everything recorded so far.
+  // Does all of the work that is waiting, which can take a quarter of a second. Call it before
+  // save() and midiFile(), so that they hold everything heard so far.
   void finish(const double* params, double beatsPerBar = 4) {
-    while (work(params, beatsPerBar)) {
+    const catcher::Settings settings = settingsFrom(params, beatsPerBar);
+    while (mListener.work(settings, params[kHold] >= 0.5, true)) {
     }
   }
 
