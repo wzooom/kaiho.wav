@@ -1,5 +1,6 @@
 // The notes waiting for the next block, in the order the sound code needs them.
 #pragma once
+#include <climits>
 #include "gs.h"
 
 namespace gs {
@@ -10,10 +11,8 @@ public:
 
   // Hosts may send events out of order, so this sorts them by time.
   void add(const NoteEvent& event) {
-    if (mSize == kMaxEvents) {
-      mSize = 0;
-      mOverflowed = true;
-    }
+    if (mSize == kMaxEvents)
+      startOver();
     int place = mSize;
     while (place > 0 && mEvents[place - 1].offset > event.offset) {
       mEvents[place] = mEvents[place - 1];
@@ -23,27 +22,28 @@ public:
     ++mSize;
   }
 
-  // True when there were too many events to keep. A lost note-off would leave its note hanging, so
-  // reset the plugin before playing what is left.
-  bool overflowed() const { return mOverflowed; }
-
   void keepWithin(int frames) {
     for (int i = 0; i < mSize; ++i)
       mEvents[i].offset = std::clamp(mEvents[i].offset, 0, frames - 1);
   }
 
-  void clear() {
-    mSize = 0;
-    mOverflowed = false;
-  }
+  void clear() { mSize = 0; }
 
   const NoteEvent* data() const { return mEvents; }
   int size() const { return mSize; }
 
 private:
+  // There are too many events to keep. A lost note-off would leave its note hanging, so forget them
+  // all, and let go of every note before anything else.
+  void startOver() {
+    constexpr int kFirst = INT_MIN;  // keepWithin() moves it to the start of the block
+    mEvents[0] = {kFirst, NoteEvent::Control, kSustainPedal, 0};
+    mEvents[1] = {kFirst, NoteEvent::Control, kAllNotesOff, 0};
+    mSize = 2;
+  }
+
   NoteEvent mEvents[kMaxEvents];
   int mSize = 0;
-  bool mOverflowed = false;
 };
 
 }  // namespace gs

@@ -9,9 +9,9 @@ using Chord = Plugin::Chord;
 static constexpr double kRate = 44100;
 static constexpr int kNumSounds = int(std::size(Plugin::kSounds));
 static constexpr int kNumPresets = int(std::size(Plugin::kPresets));
-static constexpr int kSustainPedal = 64;
+static constexpr int kSustainPedal = gs::kSustainPedal;
 static constexpr int kAllSoundOff = 120;
-static constexpr int kAllNotesOff = 123;
+static constexpr int kAllNotesOff = gs::kAllNotesOff;
 // The plugin's own peak catcher never lets a sample above this.
 static constexpr double kPeakLimit = 0.9 + 1e-9;
 static constexpr double kSilent = 1e-5;
@@ -595,6 +595,18 @@ static void checkJumpingEndsOldNotes(Bench& bench) {
                "jumping to another part ends the old notes and keeps the new one");
 }
 
+static void checkBrokenPositionHidesNoJump(Bench& bench) {
+  Player player(Plugin::kPad);
+  player.play(0.5, {press(60)});
+  player.beat = NAN;
+  player.play(0.1);
+  const int heldThrough = player.plugin.heldVoices();
+  player.beat = 64;
+  player.play(1);
+  bench.expect(heldThrough == kDefaultChordVoices && player.plugin.heldVoices() == 0,
+               "a position that isn't a number changes nothing, and a jump after it is noticed");
+}
+
 static void checkLivePlaying(Bench& bench) {
   Player player(Plugin::kPad);
   player.playing = false;
@@ -924,6 +936,7 @@ static void pluginTests(Bench& bench) {
 
   checkStoppingEndsNotes(bench);
   checkJumpingEndsOldNotes(bench);
+  checkBrokenPositionHidesNoJump(bench);
   checkLivePlaying(bench);
   checkStoppingKeepsLiveChord(bench);
   checkChangesUnderHeldChord(bench);

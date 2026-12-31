@@ -18,7 +18,14 @@ struct Transport {
 
   // Playing, from a position that makes sense: a number, and not absurdly far away.
   bool isRolling() const { return playing && std::abs(beat) < 1e9; }
+
+  // The host's tempo, or 120 when it reports one that makes no sense.
+  double usableBpm() const { return bpm >= 1 && bpm <= 2000 ? bpm : 120.0; }
 };
+
+// Controllers every instrument must follow.
+constexpr int kSustainPedal = 64;  // down from 0.5
+constexpr int kAllNotesOff = 123;  // releases every note, even with the pedal down
 
 struct NoteEvent {
   int offset = 0;  // sample offset in the block

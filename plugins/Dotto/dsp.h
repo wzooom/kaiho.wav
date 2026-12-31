@@ -100,7 +100,7 @@ public:
       mPrimed = true;
     }
 
-    const double bpm = b.transport.bpm > 1 ? b.transport.bpm : 120.0;
+    const double bpm = b.transport.usableBpm();
     const double beatsPerSample = bpm / 60.0 / mSampleRate;
     const int link = std::clamp(int(p[kChannel] + 0.5), 0, dotto::KickBus::kChannels - 1);
     if (int(p[kMode] + 0.5) == kImTheKick) {

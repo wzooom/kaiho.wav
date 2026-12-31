@@ -160,53 +160,69 @@ inline void checkBrokenInput(Bench& bench) {
                fmt("peak %.1f dB", toDb(loudest)));
 }
 
-// Hosts can report a song position that makes no sense. A plugin that got stuck on one would freeze
-// the whole song, so this check then stops the program.
-inline void checkBrokenSongPosition(Bench& bench) {
+// Hosts can report a song position or a tempo that makes no sense. A plugin that got stuck on one
+// would freeze the whole song, so this check then stops the program.
+inline void checkBrokenTransport(Bench& bench) {
   constexpr unsigned kSecondsAllowed = 60;
+  const gs::Transport kBroken[] = {
+      {kBpm, NAN, true},   {kBpm, INFINITY, true}, {kBpm, -INFINITY, true}, {kBpm, 1e300, true},
+      {kBpm, -1e18, true}, {NAN, 0, true},         {INFINITY, 0, true},     {1e300, 0, true},
+      {-kBpm, 0, true},    {0, 0, true},
+  };
   const Audio in = noiseInput(0.1);
+  const int frames = int(in[0].size());
+  const gs::NoteEvent press{0, gs::NoteEvent::On, 60, 0.8};
+  const double* inputs[2] = {in[0].data(), in[1].data()};
   double loudest = 0;
   fflush(stdout);
   alarm(kSecondsAllowed);
-  for (double beat : {double(NAN), double(INFINITY), -double(INFINITY), 1e300, -1e18}) {
+  for (const gs::Transport& broken : kBroken) {
     for (int i = 0; i < kNumPresets; ++i) {
-      auto plugin = newPlugin();
-      Run song;
-      song.startBeat = beat;
-      loudest = std::max(loudest, peak(stream(*plugin, in, preset<Plugin>(i), song)));
-      song.startBeat = 0;
-      song.notes = {{0, 0.1, 60}};
-      loudest = std::max(loudest, peak(stream(*plugin, in, preset<Plugin>(i), song)));
+      const auto params = preset<Plugin>(i);
+      auto plugin = std::make_unique<Plugin>();
+      plugin->reset(kRate, frames);
+      for (const gs::Transport& transport : {gs::Transport{kBpm, 0, true}, broken}) {
+        Audio out = silence(2, 0.1, kRate);
+        double* outputs[2] = {out[0].data(), out[1].data()};
+        plugin->process({Plugin::kInstrument ? nullptr : inputs, outputs, 2, frames, params.data(),
+                         transport, &press, 1});
+        loudest = std::max(loudest, peak(out));
+      }
+      Run after;
+      after.startBeat = 8;
+      loudest = std::max(loudest, peak(stream(*plugin, in, params, after)));
     }
   }
   alarm(0);
-  bench.expect(loudest < 1.5, "a broken song position neither freezes it nor makes it spike",
+  bench.expect(loudest < 1.5, "a broken song position or tempo neither freezes nor spikes it",
                fmt("peak %.1f dB", toDb(loudest)));
 }
 
-// More events in one block than there is room for. The note-off comes last.
+// More events in one block than there is room for, with the note-off among those that are lost.
 inline void checkTooManyEvents(Bench& bench) {
   constexpr int kFrames = 256;
   constexpr int kUnusedController = 3;
   const auto params = defaults<Plugin>();
   auto plugin = newPlugin();
-  auto held = std::make_unique<gs::EventQueue>();
-  held->add({0, gs::NoteEvent::On, 60, 0.8});
-  auto flood = std::make_unique<gs::EventQueue>();
-  for (int i = 0; i < gs::EventQueue::kMaxEvents; ++i) {
-    flood->add({0, gs::NoteEvent::Control, kUnusedController, 0.5});
-  }
-  flood->add({0, gs::NoteEvent::Off, 60, 0});
-
-  Audio out = silence(2, 0.1, kRate);
-  for (const gs::EventQueue* events : {held.get(), flood.get()}) {
-    if (events->overflowed()) {
-      plugin->reset(kRate, kFrames);
-    }
+  auto events = std::make_unique<gs::EventQueue>();
+  auto playBlock = [&] {
+    Audio out(2, std::vector<double>(kFrames));
     double* outputs[2] = {out[0].data(), out[1].data()};
+    events->keepWithin(kFrames);
     plugin->process({nullptr, outputs, 2, kFrames, params.data(), gs::Transport{kBpm, 0, false},
                      events->data(), events->size()});
+    events->clear();
+  };
+  events->add({0, gs::NoteEvent::Control, gs::kSustainPedal, 1});
+  events->add({0, gs::NoteEvent::On, 60, 0.8});
+  playBlock();
+  events->add({0, gs::NoteEvent::Control, gs::kSustainPedal, 0});
+  events->add({0, gs::NoteEvent::Off, 60, 0});
+  for (int i = 0; i < gs::EventQueue::kMaxEvents; ++i) {
+    events->add({0, gs::NoteEvent::Control, kUnusedController, 0.5});
   }
+  playBlock();
+
   Run stopped;
   stopped.playing = false;
   const Audio later = stream(*plugin, silence(2, 10, kRate), params, stopped);
@@ -260,7 +276,7 @@ inline void earSafetyChecks(Bench& bench, RandomSettings& random) {
   if (!Plugin::kInstrument) {
     checkBrokenInput(bench);
   }
-  checkBrokenSongPosition(bench);
+  checkBrokenTransport(bench);
   if (Plugin::kInstrument) {
     checkTooManyEvents(bench);
   }

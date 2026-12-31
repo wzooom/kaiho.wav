@@ -116,8 +116,6 @@ void PLUG_CLASS_NAME::ProcessBlock(iplug::sample** inputs, iplug::sample** outpu
     mGuard.hear(in, channels, nFrames);
   }
 
-  if (mEvents.overflowed())
-    mDSP.reset(mSampleRate, mMaxBlock);
   mDSP.process(block);
   mEvents.clear();
   if (!mGuard.process(nullptr, outputs, channels, nFrames))

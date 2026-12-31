@@ -142,8 +142,6 @@ void EXPORT(process)(int frames) {
   block.transport = transport;
   block.events = events.data();
   block.nEvents = events.size();
-  if (events.overflowed())
-    dsp.reset(sampleRate, kMaxFrames);
   dsp.process(block);
   events.clear();
   if (!guard.process(nullptr, out, 2, frames))
