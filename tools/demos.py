@@ -30,7 +30,8 @@ KICK_LEVEL = 0.55
 # Nothing reaches a person's ears unless it is under these.
 MAX_PEAK_DB = -0.9
 MAX_LOUDNESS_DB = -8  # over the loudest fifth of a second
-MAX_RISE_DB = 1  # from switching the effect on
+MAX_RISE_DB = 1  # on average, from switching the effect on
+MAX_LOUDEST_RISE_DB = 3  # the same, comparing only the loudest fifth of a second of each
 
 TARGET_PEAK = 0.8
 TARGET_LOUDNESS = 0.2
@@ -178,19 +179,26 @@ def make_demos(name, out, work):
         clip, off, on = render(renderer, demo, clips)
         if off is not None:
             rise = 10 * np.log10((on**2).mean() / (off**2).mean())
-            if rise > MAX_RISE_DB:
-                print("  TOO LOUD", demo["preset"], f"gets {rise:.1f} dB louder when switched on")
+            loudest_rise = 20 * np.log10(loudest_moment(on) / loudest_moment(off))
+            # Written so that broken sound, where neither is a number, fails too.
+            if not (rise <= MAX_RISE_DB and loudest_rise <= MAX_LOUDEST_RISE_DB):
+                rises = f"{rise:.1f} dB on average, {loudest_rise:.1f} dB in its loudest moment"
+                print("  TOO LOUD", demo["preset"], f"gets louder when switched on: {rises}")
                 too_loud += 1
                 continue
 
         gain = shared_gain([x for x in (off, on) if x is not None])
         stem = file_stem(name, clip["id"], demo["preset"])
         entry = demo_entry(demo, clip, stem, credit)
+        refused = 0
         if off is not None:
             entry["off"] = stem + "-off.mp3"
-            too_loud += not write_mp3(off * gain, out / entry["off"])
-        too_loud += not write_mp3(on * gain, out / entry["on"])
-        entries.append(entry)
+            refused += not write_mp3(off * gain, out / entry["off"])
+        refused += not write_mp3(on * gain, out / entry["on"])
+        if refused:
+            too_loud += refused
+        else:
+            entries.append(entry)
 
     summary = {
         "plugin": read_json(folder / "plugin.json"),

@@ -2,7 +2,9 @@
 // make ever may, so never loosen a limit or drop a case here.
 #pragma once
 #include "general_checks.h"
+#include "event_queue.h"
 #include "guard.h"
+#include <unistd.h>
 
 namespace checks {
 
@@ -39,6 +41,11 @@ inline double loudestMoment(const Audio& audio) {
 // in, so they are compared with a typical track.
 class LoudnessMeter {
 public:
+  explicit LoudnessMeter(int channels) {
+    mInput.resize(channels);
+    mReference = Plugin::kInstrument ? gs::dbToGain(kTypicalTrackDb) : loudestMoment(mInput);
+  }
+
   double gainWith(const std::vector<double>& params) const {
     return loudestMoment(run<Plugin>(mInput, params, mSong)) / mReference;
   }
@@ -47,10 +54,10 @@ private:
   static constexpr double kTypicalTrackDb = -14;
   Audio mInput = phraseInput();
   Run mSong = songWithTune(kPhraseBeats);
-  double mReference = Plugin::kInstrument ? gs::dbToGain(kTypicalTrackDb) : loudestMoment(mInput);
+  double mReference = 1;
 };
 
-inline void checkPresetLoudness(Bench& bench, const LoudnessMeter& meter) {
+inline void checkPresetLoudness(Bench& bench, const LoudnessMeter& meter, const char* track) {
   constexpr double kLimitDb = Plugin::kInstrument ? 6 : 4;
   double highestGain = 0;
   std::string loudestPreset;
@@ -62,7 +69,7 @@ inline void checkPresetLoudness(Bench& bench, const LoudnessMeter& meter) {
     }
   }
   bench.expect(highestGain < gs::dbToGain(kLimitDb),
-               "no preset is much louder than the sound going in",
+               fmt("no preset is much louder than the sound going in, on a %s track", track),
                fmt("%+.1f dB at most (%s)", toDb(highestGain), loudestPreset.c_str()));
 }
 
@@ -147,13 +154,69 @@ inline void checkBrokenInput(Bench& bench) {
     if (!guard.process(inputs, outputs, 2, kFrames)) {
       plugin->reset(kRate, kFrames);
     }
-    loudest = std::max(loudest, finite(out) ? peak(out) : 1e9);
+    loudest = std::max(loudest, peak(out));
   }
   bench.expect(loudest < 1.0, "a broken sound going in is muted, then it recovers",
                fmt("peak %.1f dB", toDb(loudest)));
 }
 
-inline void checkSafetyLimiter(Bench& bench) {
+// Hosts can report a song position that makes no sense. A plugin that got stuck on one would freeze
+// the whole song, so this check then stops the program.
+inline void checkBrokenSongPosition(Bench& bench) {
+  constexpr unsigned kSecondsAllowed = 60;
+  const Audio in = noiseInput(0.1);
+  double loudest = 0;
+  fflush(stdout);
+  alarm(kSecondsAllowed);
+  for (double beat : {double(NAN), double(INFINITY), -double(INFINITY), 1e300, -1e18}) {
+    for (int i = 0; i < kNumPresets; ++i) {
+      auto plugin = newPlugin();
+      Run song;
+      song.startBeat = beat;
+      loudest = std::max(loudest, peak(stream(*plugin, in, preset<Plugin>(i), song)));
+      song.startBeat = 0;
+      song.notes = {{0, 0.1, 60}};
+      loudest = std::max(loudest, peak(stream(*plugin, in, preset<Plugin>(i), song)));
+    }
+  }
+  alarm(0);
+  bench.expect(loudest < 1.5, "a broken song position neither freezes it nor makes it spike",
+               fmt("peak %.1f dB", toDb(loudest)));
+}
+
+// More events in one block than there is room for. The note-off comes last.
+inline void checkTooManyEvents(Bench& bench) {
+  constexpr int kFrames = 256;
+  constexpr int kUnusedController = 3;
+  const auto params = defaults<Plugin>();
+  auto plugin = newPlugin();
+  auto held = std::make_unique<gs::EventQueue>();
+  held->add({0, gs::NoteEvent::On, 60, 0.8});
+  auto flood = std::make_unique<gs::EventQueue>();
+  for (int i = 0; i < gs::EventQueue::kMaxEvents; ++i) {
+    flood->add({0, gs::NoteEvent::Control, kUnusedController, 0.5});
+  }
+  flood->add({0, gs::NoteEvent::Off, 60, 0});
+
+  Audio out = silence(2, 0.1, kRate);
+  for (const gs::EventQueue* events : {held.get(), flood.get()}) {
+    if (events->overflowed()) {
+      plugin->reset(kRate, kFrames);
+    }
+    double* outputs[2] = {out[0].data(), out[1].data()};
+    plugin->process({nullptr, outputs, 2, kFrames, params.data(), gs::Transport{kBpm, 0, false},
+                     events->data(), events->size()});
+  }
+  Run stopped;
+  stopped.playing = false;
+  const Audio later = stream(*plugin, silence(2, 10, kRate), params, stopped);
+  const double lastSecond = rms(later, later[0].size() - size_t(kRate));
+  bench.expect(lastSecond < 1e-4, "a flood of events never leaves a note hanging",
+               fmt("%.0f dB", toDb(lastSecond)));
+}
+
+// `loudChannel` gets the blast, and the other one an ordinary sound.
+inline void checkSafetyLimiter(Bench& bench, int loudChannel) {
   constexpr int kFrames = 64;
   constexpr int kBlocks = 2000;
   constexpr int kBlastBlocks = 1000;
@@ -165,37 +228,44 @@ inline void checkSafetyLimiter(Bench& bench) {
 
   double loudest = 0;
   double afterRecovery = 0;
-  std::vector<double> left(kFrames);
-  std::vector<double> right(kFrames);
+  Audio audio(2, std::vector<double>(kFrames));
   for (int block = 0; block < kBlocks; ++block) {
-    const double level = block < kBlastBlocks ? kBlastLevel : kNormalLevel;
-    for (int i = 0; i < kFrames; ++i) {
-      left[i] = level * std::sin((block * kFrames + i) * 0.05);
-      right[i] = left[i];
+    for (int c = 0; c < 2; ++c) {
+      const bool isBlast = c == loudChannel && block < kBlastBlocks;
+      const double level = isBlast ? kBlastLevel : kNormalLevel;
+      for (int i = 0; i < kFrames; ++i) {
+        audio[c][i] = level * std::sin((block * kFrames + i) * 0.05);
+      }
     }
-    double* outputs[2] = {left.data(), right.data()};
+    double* outputs[2] = {audio[0].data(), audio[1].data()};
     guard.process(nullptr, outputs, 2, kFrames);
-    const double blockPeak = peak({left});
-    loudest = std::max(loudest, blockPeak);
+    loudest = std::max(loudest, peak(audio));
     if (block > kRecoveredBlock) {
-      afterRecovery = std::max(afterRecovery, blockPeak);
+      afterRecovery = std::max(afterRecovery, peak({audio[loudChannel]}));
     }
   }
   bench.expect(loudest <= gs::EarGuard::kCeiling + 1e-9 && afterRecovery > 0.28,
-               "the safety limiter holds a 34 dB blast at full scale, then lets go");
+               fmt("the safety limiter holds a 34 dB blast on the %s, then lets go",
+                   loudChannel == 0 ? "left" : "right"));
 }
 
 inline void earSafetyChecks(Bench& bench, RandomSettings& random) {
   checkSilentInSilentOut(bench, random);
-  const LoudnessMeter meter;
-  checkPresetLoudness(bench, meter);
-  checkRandomSettingLoudness(bench, meter, random);
+  const LoudnessMeter stereo(2);
+  checkPresetLoudness(bench, stereo, "stereo");
+  checkPresetLoudness(bench, LoudnessMeter(1), "mono");
+  checkRandomSettingLoudness(bench, stereo, random);
   checkPresetSwitching(bench);
   checkJumpingAround(bench);
   if (!Plugin::kInstrument) {
     checkBrokenInput(bench);
   }
-  checkSafetyLimiter(bench);
+  checkBrokenSongPosition(bench);
+  if (Plugin::kInstrument) {
+    checkTooManyEvents(bench);
+  }
+  checkSafetyLimiter(bench, 0);
+  checkSafetyLimiter(bench, 1);
 }
 
 }  // namespace checks

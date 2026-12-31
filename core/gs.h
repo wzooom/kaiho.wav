@@ -15,6 +15,9 @@ struct Transport {
   double bpm = 120.0;  // host tempo
   double beat = 0.0;   // song position, in quarter notes, at the first sample of the block
   bool playing = false;
+
+  // Playing, from a position that makes sense: a number, and not absurdly far away.
+  bool isRolling() const { return playing && std::abs(beat) < 1e9; }
 };
 
 struct NoteEvent {

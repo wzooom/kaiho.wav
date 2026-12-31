@@ -158,7 +158,7 @@ class Plugin:
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]+", self.folder):
             sys.exit(f"{self.folder}: folder names are letters and digits only")
         id = self.meta["id"]
-        if len(id) != 4 or id.islower() or id in taken_ids:
+        if len(id) != 4 or id == id.lower() or id in taken_ids:
             sys.exit(f"{self.folder}: id must be four characters, unique, with a capital")
         unknown = set(self.credit) - set(self.presets)
         if unknown:

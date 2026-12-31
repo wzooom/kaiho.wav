@@ -9,11 +9,16 @@ inline Audio silence(int channels, double seconds, double sr) {
   return Audio(channels, std::vector<double>(size_t(seconds * sr), 0.0));
 }
 
+// Broken samples count as endlessly loud, so that no check can miss them.
+inline double levelOf(double value) {
+  return std::isfinite(value) ? std::abs(value) : INFINITY;
+}
+
 inline double peak(const Audio& audio) {
   double highest = 0;
   for (const auto& channel : audio) {
     for (double value : channel) {
-      highest = std::max(highest, std::abs(value));
+      highest = std::max(highest, levelOf(value));
     }
   }
   return highest;
@@ -29,7 +34,7 @@ inline double rms(const Audio& audio, size_t from = 0, size_t to = SIZE_MAX) {
       ++count;
     }
   }
-  return count ? std::sqrt(sum / count) : 0;
+  return count ? levelOf(std::sqrt(sum / count)) : 0;
 }
 
 // The highest average level of any stretch `windowFrames` long, trying one every `hopFrames`.
@@ -62,7 +67,7 @@ inline double biggestStep(const Audio& audio) {
   double biggest = 0;
   for (const auto& channel : audio) {
     for (size_t i = 1; i < channel.size(); ++i) {
-      biggest = std::max(biggest, std::abs(channel[i] - channel[i - 1]));
+      biggest = std::max(biggest, levelOf(channel[i] - channel[i - 1]));
     }
   }
   return biggest;
