@@ -4,107 +4,311 @@
 Only needed to change the set; the results are committed. Needs numpy, ffmpeg, a checkout of
 github.com/sgossner/VSCO-2-CE (--vsco) and the songs as mp3 files (--songs).
 """
-import argparse, json, pathlib, subprocess
+
+import argparse
+import json
+import pathlib
+import subprocess
+
 import numpy as np
 
 SR = 44100
 OUT = pathlib.Path(__file__).resolve().parent.parent / "clips"
 
+CHORDS = [[45, 57, 60, 64, 69], [41, 57, 60, 65, 69], [48, 55, 60, 64, 67], [43, 55, 59, 62, 67]]
+BEATS_PER_CHORD = 4
+
+# Finding a song's tempo: a low sample rate is enough, looked at in short overlapping windows.
+ANALYSIS_SR = 22050
+WINDOW = 1024
+HOP = 128
+SEARCH_SECONDS = 24
+
+OWN_WORK = {"credit": "Made for this project", "licence": "CC0 1.0"}
+PIANO_SAMPLES = {
+    "credit": "Piano samples: Upright Piano by Simon Dalzell (Ivy Audio), "
+    "from Versilian Studios VSCO 2 Community Edition",
+    "licence": "CC0 1.0",
+    "url": "https://github.com/sgossner/VSCO-2-CE",
+}
+
+
 def load(path, sr=SR, ch=2):
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", str(ch), "-ar", str(sr), "-f", "f32le", "-"], capture_output=True, check=True).stdout
-    x = np.frombuffer(raw, np.float32).astype(np.float64)
-    return x.reshape(-1, ch)
+    """Reads any audio file as floats, one row for each frame."""
+    command = ["ffmpeg", "-v", "error", "-i", str(path)]
+    command += ["-ac", str(ch), "-ar", str(sr), "-f", "f32le", "-"]
+    raw = subprocess.run(command, capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).astype(np.float64).reshape(-1, ch)
+
 
 def save(name, x, peak=0.8):
     x = x * (peak / np.abs(x).max())
-    n = 220; x[-n:] *= np.linspace(1, 0, n)[:, None]
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f64le", "-ar", str(SR), "-ac", "2", "-i", "-", "-sample_fmt", "s16", str(OUT / f"{name}.flac")], input=x.tobytes(), check=True)
+    fade = 220
+    x[-fade:] *= np.linspace(1, 0, fade)[:, None]
+    command = ["ffmpeg", "-y", "-v", "error", "-f", "f64le", "-ar", str(SR), "-ac", "2", "-i", "-"]
+    command += ["-sample_fmt", "s16", str(OUT / f"{name}.flac")]
+    subprocess.run(command, input=x.tobytes(), check=True)
+
+
+def frames(beats, bpm):
+    return int(beats * 60 / bpm * SR)
+
+
+def piano_note(folder, note):
+    """One sampled note, starting where its sound does, at the pitch asked for."""
+    index = min(range(0, 44, 2), key=lambda i: abs(21 + 2 * i - note))
+    sampled_note = 21 + 2 * index
+    sample = load(folder / f"Player_dyn2_rr1_{index:03d}.wav")
+    level = np.abs(sample)
+    onset = int(np.argmax(level.max(1) > 0.02 * level.max()))
+    sample = sample[max(0, onset - 60) :]
+
+    ratio = 2 ** ((note - sampled_note) / 12)
+    positions = np.arange(0, min(len(sample) - 2, SR * 6), ratio)
+    sides = [np.interp(positions, np.arange(len(sample)), sample[:, c]) for c in (0, 1)]
+    return np.stack(sides, 1)
+
 
 def piano(vsco, notes, beats, bpm):
+    """Plays (beat, length in beats, MIDI note, velocity) notes on the sampled piano."""
     folder = pathlib.Path(vsco) / "Keys" / "Upright Piano"
-    x = np.zeros((int(beats * 60 / bpm * SR), 2)); cache = {}
-    for beat, length, note, vel in notes:
-        idx = min(range(0, 44, 2), key=lambda i: abs(21 + 2 * i - note)); src = 21 + 2 * idx
-        if (src, note) not in cache:
-            s = load(folder / f"Player_dyn2_rr1_{idx:03d}.wav")
-            on = int(np.argmax(np.abs(s).max(1) > 0.02 * np.abs(s).max())); s = s[max(0, on - 60):]
-            ratio = 2 ** ((note - src) / 12); pos = np.arange(0, min(len(s) - 2, SR * 6), ratio)
-            cache[(src, note)] = np.stack([np.interp(pos, np.arange(len(s)), s[:, c]) for c in (0, 1)], 1)
-        s = cache[(src, note)]; a = int(beat * 60 / bpm * SR); n = min(len(s), int((length * 60 / bpm + 0.25) * SR), len(x) - a)
-        env = np.ones(n); rel = min(n, int(0.25 * SR)); env[-rel:] = np.linspace(1, 0, rel) ** 2
-        x[a:a + n] += s[:n] * env[:, None] * vel
+    x = np.zeros((frames(beats, bpm), 2))
+    samples = {}
+    for beat, length, note, velocity in notes:
+        if note not in samples:
+            samples[note] = piano_note(folder, note)
+        sample = samples[note]
+        start = frames(beat, bpm)
+        n = min(len(sample), int((length * 60 / bpm + 0.25) * SR), len(x) - start)
+        release = min(n, int(0.25 * SR))
+        envelope = np.ones(n)
+        envelope[-release:] = np.linspace(1, 0, release) ** 2
+        x[start : start + n] += sample[:n] * envelope[:, None] * velocity
     return x
+
 
 def lowpass(x, hz):
-    f = np.fft.rfft(x, axis=0); w = np.fft.rfftfreq(len(x), 1 / SR); return np.fft.irfft(f / np.sqrt(1 + (w / hz) ** 4)[:, None], len(x), axis=0)
+    spectrum = np.fft.rfft(x, axis=0)
+    frequencies = np.fft.rfftfreq(len(x), 1 / SR)
+    slope = np.sqrt(1 + (frequencies / hz) ** 4)
+    return np.fft.irfft(spectrum / slope[:, None], len(x), axis=0)
 
-PROG = [[45, 57, 60, 64, 69], [41, 57, 60, 65, 69], [48, 55, 60, 64, 67], [43, 55, 59, 62, 67]]
+
+def add_saw(x, gain, seconds, hz, phase):
+    """Adds a sawtooth built from its overtones, so that none are too high for the sample rate."""
+    overtones = int(min(60, 16000 / hz))
+    for h in range(1, overtones + 1):
+        x += gain * np.sin(2 * np.pi * h * (hz * seconds + phase)) / h
+
 
 def supersaw(beats, bpm):
-    rng = np.random.default_rng(3); n = int(beats * 60 / bpm * SR); t = np.arange(n) / SR; x = np.zeros((n, 2))
-    for i in range(int(beats / 4)):
-        a, b = int(i * 4 * 60 / bpm * SR), min(n, int((i + 1) * 4 * 60 / bpm * SR)); tt = t[a:b]
-        for j, note in enumerate(PROG[i % 4]):
-            for d in np.linspace(-0.16, 0.16, 7):
+    rng = np.random.default_rng(3)
+    n = frames(beats, bpm)
+    seconds = np.arange(n) / SR
+    x = np.zeros((n, 2))
+    for i in range(int(beats / BEATS_PER_CHORD)):
+        start = frames(i * BEATS_PER_CHORD, bpm)
+        end = min(n, frames((i + 1) * BEATS_PER_CHORD, bpm))
+        for position, note in enumerate(CHORDS[i % 4]):
+            gain = 1.5 if position == 0 else 1
+            for detune in np.linspace(-0.16, 0.16, 7):
                 for c in (0, 1):
-                    f = 440 * 2 ** ((note - 69 + d * (1 + 0.1 * c)) / 12); ph = rng.random(); H = int(min(60, 16000 / f))
-                    for h in range(1, H + 1): x[a:b, c] += (1.5 if j == 0 else 1) * np.sin(2 * np.pi * h * (f * tt + ph)) / h
-    x = lowpass(x, 6500); edge = int(0.004 * SR)
-    x[:edge] *= np.linspace(0, 1, edge)[:, None]
+                    hz = 440 * 2 ** ((note - 69 + detune * (1 + 0.1 * c)) / 12)
+                    add_saw(x[start:end, c], gain, seconds[start:end], hz, rng.random())
+    x = lowpass(x, 6500)
+    fade = int(0.004 * SR)
+    x[:fade] *= np.linspace(0, 1, fade)[:, None]
     return x
+
+
+def kick():
+    seconds = np.arange(int(0.4 * SR)) / SR
+    cycles = np.cumsum(47 + 210 * np.exp(-seconds * 36))
+    x = np.sin(2 * np.pi * cycles / SR) * np.exp(-seconds * 8) * np.minimum(1, seconds * 2000)
+    return np.stack([np.tanh(1.6 * x)] * 2, 1)
+
+
+def bright_noise(n, hz, rng):
+    white = rng.standard_normal((n, 2))
+    return white - lowpass(white, hz)
+
+
+def clap(rng):
+    """Three bursts of noise close together, like several hands."""
+    seconds = np.arange(int(0.25 * SR)) / SR
+    bursts = ((0, 180), (0.011, 180), (0.022, 22))  # start in seconds, speed of the fade
+    envelope = sum(
+        np.where(seconds >= start, np.exp(-(seconds - start) * speed), 0) for start, speed in bursts
+    )
+    return bright_noise(len(seconds), 1100, rng) * envelope[:, None] * 0.22
+
+
+def hat(length, fade_speed, rng):
+    seconds = np.arange(int(length * SR)) / SR
+    envelope = np.exp(-seconds * fade_speed)
+    return bright_noise(len(seconds), 7000, rng) * envelope[:, None] * 0.16
+
 
 def hit(kind, rng):
-    n = int({"kick": .4, "clap": .25, "hat": .07, "open": .22}[kind] * SR); t = np.arange(n) / SR
-    if kind == "kick": s = np.sin(2 * np.pi * np.cumsum(47 + 210 * np.exp(-t * 36)) / SR) * np.exp(-t * 8) * np.minimum(1, t * 2000); return np.stack([np.tanh(1.6 * s)] * 2, 1)
-    w = rng.standard_normal((n, 2)); hp = w - lowpass(w, 1100 if kind == "clap" else 7000)
-    if kind == "clap": e = sum(np.where(t >= d, np.exp(-(t - d) * r), 0) for d, r in ((0, 180), (.011, 180), (.022, 22))); return hp * e[:, None] * 0.22
-    return hp * np.exp(-t * (70 if kind == "hat" else 18))[:, None] * 0.16
+    if kind == "kick":
+        return kick()
+    if kind == "clap":
+        return clap(rng)
+    if kind == "hat":
+        return hat(0.07, 70, rng)
+    return hat(0.22, 18, rng)
+
 
 def drums(beats, bpm, kick_only=False):
-    rng = np.random.default_rng(9); n = int(beats * 60 / bpm * SR); x = np.zeros((n, 2))
-    def put(beat, kind, g=1.0):
-        s = hit(kind, rng); a = int(beat * 60 / bpm * SR); m = min(len(s), n - a)
-        if m > 0: x[a:a + m] += g * s[:m]
-    for b in range(int(beats)):
-        put(b, "kick")
-        if kick_only: continue
-        if b % 2: put(b, "clap")
-        put(b + .5, "open", .7)
-        for q in (0, .25, .75): put(b + q, "hat", .8 if q else .5)
+    rng = np.random.default_rng(9)
+    n = frames(beats, bpm)
+    x = np.zeros((n, 2))
+
+    def put(beat, kind, gain=1.0):
+        sound = hit(kind, rng)
+        start = frames(beat, bpm)
+        length = min(len(sound), n - start)
+        if length > 0:
+            x[start : start + length] += gain * sound[:length]
+
+    for beat in range(int(beats)):
+        put(beat, "kick")
+        if kick_only:
+            continue
+        if beat % 2:
+            put(beat, "clap")
+        put(beat + 0.5, "open", 0.7)
+        put(beat, "hat", 0.5)
+        put(beat + 0.25, "hat", 0.8)
+        put(beat + 0.75, "hat", 0.8)
     return x
+
+
+def onset_strength(x, bins=None):
+    """How much new sound starts at each hop. `bins` limits it to the lowest frequencies."""
+    window = np.hanning(WINDOW)
+    starts = range(0, len(x) - WINDOW, HOP)
+    spectra = np.array([np.fft.rfft(x[i : i + WINDOW] * window)[:bins] for i in starts])
+    loudness = np.log1p(20 * np.abs(spectra))
+    rise = np.maximum(0, np.diff(loudness, axis=0)).sum(1)
+    average = np.convolve(rise, np.ones(80) / 80, "same")
+    return np.maximum(0, rise - average)
+
+
+def loudest_second(x):
+    """The second from which the next SEARCH_SECONDS are the loudest."""
+    length = SEARCH_SECONDS * ANALYSIS_SR
+    starts = range(0, len(x) - length, ANALYSIS_SR)
+    return int(np.argmax([np.sqrt((x[s : s + length] ** 2).mean()) for s in starts]))
+
+
+def find_tempo(onsets, times):
+    """Returns the tempo, the time of the first beat, and how well they fit from 0 to 1."""
+
+    def beat_vector(bpm):
+        # Onsets that keep time with the tempo all point the same way, so their sum is long.
+        return (onsets * np.exp(-2j * np.pi * times * bpm / 60)).sum()
+
+    def fit(bpm):
+        return abs(beat_vector(bpm)) / onsets.sum()
+
+    bpm = max(np.arange(80, 180, 0.05), key=fit)
+    bpm = max(np.arange(bpm - 0.1, bpm + 0.1, 0.005), key=fit)
+    first_beat = (-np.angle(beat_vector(bpm)) / (2 * np.pi)) % 1 * 60 / bpm
+    return bpm, first_beat, fit(bpm)
+
+
+def find_strong_beat(bass_onsets, times, bpm, first_beat):
+    """Which beat in each group of four has the most bass starting on it."""
+    count = int((SEARCH_SECONDS - first_beat - 1) * bpm / 60)
+    power = []
+    for k in range(count):
+        beat = first_beat + k * 60 / bpm
+        power.append(bass_onsets[np.abs(times - beat) < 0.05].sum())
+    return max(range(4), key=lambda k: sum(power[k::4]))
+
 
 def song(path, beats):
     """Finds the tempo, then a loud stretch starting on a strong beat."""
-    lo = load(path, 22050, 1)[:, 0]; H, N, sr = 128, 1024, 22050
-    def onsets(x, top=None):
-        w = np.hanning(N); S = np.log1p(20 * np.abs(np.array([np.fft.rfft(x[i:i + N] * w)[:top] for i in range(0, len(x) - N, H)])))
-        d = np.maximum(0, np.diff(S, axis=0)).sum(1); return np.maximum(0, d - np.convolve(d, np.ones(80) / 80, "same"))
-    win = 24 * sr; e = [np.sqrt((lo[s:s + win] ** 2).mean()) for s in range(0, len(lo) - win, sr)]
-    s0 = int(np.argmax(e)) * sr; seg = lo[s0:s0 + win]; o = onsets(seg); t = np.arange(len(o)) * H / sr + (N / 2 + H) / sr
-    score = lambda bpm: abs((o * np.exp(-2j * np.pi * t * bpm / 60)).sum()) / o.sum()
-    bpm = max(np.arange(80, 180, .05), key=score); bpm = max(np.arange(bpm - .1, bpm + .1, .005), key=score)
-    phase = (-np.angle((o * np.exp(-2j * np.pi * t * bpm / 60)).sum()) / (2 * np.pi)) % 1 * 60 / bpm
-    bass = onsets(seg, 8); beat = lambda k: phase + k * 60 / bpm
-    power = [bass[np.abs(t - beat(k)) < .05].sum() for k in range(int((24 - phase - 1) * bpm / 60))]
-    bar = max(range(4), key=lambda b: sum(power[b::4])); need = beats * 60 / bpm
-    start = next(k for k in range(bar, 400, 4)); at = s0 / sr + beat(start)
-    x = load(path); a = int((at - 0.004) * SR); y = x[a:a + int(need * SR)].copy(); y[:180] *= np.linspace(0, 1, 180)[:, None]
-    return y, round(float(bpm), 3), round(float(at), 2), round(float(score(bpm)), 2)
+    mono = load(path, ANALYSIS_SR, 1)[:, 0]
+    offset = loudest_second(mono)
+    first = offset * ANALYSIS_SR
+    stretch = mono[first : first + SEARCH_SECONDS * ANALYSIS_SR]
+
+    onsets = onset_strength(stretch)
+    times = np.arange(len(onsets)) * HOP / ANALYSIS_SR + (WINDOW / 2 + HOP) / ANALYSIS_SR
+    bpm, first_beat, confidence = find_tempo(onsets, times)
+    strong_beat = find_strong_beat(onset_strength(stretch, 8), times, bpm, first_beat)
+    start = offset + (first_beat + strong_beat * 60 / bpm)
+
+    begin = int((start - 0.004) * SR)
+    clip = load(path)[begin : begin + int(beats * 60 / bpm * SR)].copy()
+    clip[:180] *= np.linspace(0, 1, 180)[:, None]
+    return clip, round(float(bpm), 3), round(float(start), 2), round(float(confidence), 2)
+
+
+def make_clip(x, id, title, kind, bpm, beats, credit, licence, url="", **more):
+    """Saves one clip and returns its entry for clips.json."""
+    save(id, x)
+    print(id, bpm, more)
+    return {
+        "id": id,
+        "title": title,
+        "kind": kind,
+        "bpm": bpm,
+        "beats": beats,
+        "credit": credit,
+        "licence": licence,
+        "url": url,
+        **more,
+    }
+
+
+def piano_clips(vsco):
+    up = [60, 62, 64, 65, 67, 69, 71, 72]
+    scale = [(i, 1, note, 0.9) for i, note in enumerate(up + up[::-1])]
+    chords = [(4 * i, 3.9, note, 0.7) for i, chord in enumerate(CHORDS) for note in chord]
+    x = piano(vsco, scale, 16, 120)
+    yield make_clip(x, "piano-scale", "C major scale, piano", "melody", 120, 16, **PIANO_SAMPLES)
+    x = piano(vsco, chords, 16, 120)
+    yield make_clip(x, "piano-chords", "Piano chords", "chords", 120, 16, **PIANO_SAMPLES)
+
+
+def synthetic_clips():
+    x = supersaw(16, 140)
+    yield make_clip(x, "supersaw", "Big synth chords", "chords", 140, 16, **OWN_WORK)
+    x = drums(16, 140)
+    yield make_clip(x, "beat", "Dance beat", "drums", 140, 16, **OWN_WORK)
+
+
+def song_clips(folder):
+    for info in json.loads((folder / "songs.json").read_text()):
+        x, bpm, start, confidence = song(folder / info["file"], 16)
+        yield make_clip(
+            x,
+            info["id"],
+            info["title"],
+            "song",
+            bpm,
+            16,
+            credit=f'"{info["title"]}" by {info["artist"]}, shortened',
+            licence=info["licence"],
+            url=info["url"],
+            artist=info["artist"],
+            start=start,
+            beat_confidence=confidence,
+        )
+
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--vsco", required=True); ap.add_argument("--songs", required=True); a = ap.parse_args(); OUT.mkdir(exist_ok=True)
-    mine = "Made for this project"; vs = "Piano samples: Upright Piano by Simon Dalzell (Ivy Audio), from Versilian Studios VSCO 2 Community Edition"
-    clips = []
-    def add(id, title, kind, x, bpm, beats, credit, licence, url="", **more):
-        save(id, x); clips.append(dict(id=id, title=title, kind=kind, bpm=bpm, beats=beats, credit=credit, licence=licence, url=url, **more)); print(id, bpm, more)
-    up = [60, 62, 64, 65, 67, 69, 71, 72]; seq = up + up[::-1]
-    add("piano-scale", "C major scale, piano", "melody", piano(a.vsco, [(i, 1, n, .9) for i, n in enumerate(seq)], 16, 120), 120, 16, vs, "CC0 1.0", "https://github.com/sgossner/VSCO-2-CE")
-    add("piano-chords", "Piano chords", "chords", piano(a.vsco, [(4 * i, 3.9, n, .7) for i, c in enumerate(PROG) for n in c], 16, 120), 120, 16, vs, "CC0 1.0", "https://github.com/sgossner/VSCO-2-CE")
-    add("supersaw", "Big synth chords", "chords", supersaw(16, 140), 140, 16, mine, "CC0 1.0")
-    add("beat", "Dance beat", "drums", drums(16, 140), 140, 16, mine, "CC0 1.0")
-    songs = json.load(open(pathlib.Path(a.songs) / "songs.json"))
-    for s in songs:
-        x, bpm, at, conf = song(pathlib.Path(a.songs) / s["file"], 16)
-        add(s["id"], s["title"], "song", x, bpm, 16, f'"{s["title"]}" by {s["artist"]}, shortened', s["licence"], s["url"], artist=s["artist"], start=at, beat_confidence=conf)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--vsco", required=True, type=pathlib.Path)
+    parser.add_argument("--songs", required=True, type=pathlib.Path)
+    args = parser.parse_args()
+    OUT.mkdir(exist_ok=True)
+    clips = [*piano_clips(args.vsco), *synthetic_clips(), *song_clips(args.songs)]
     (OUT / "clips.json").write_text(json.dumps(clips, indent=2) + "\n")
-if __name__ == "__main__": main()
+
+
+if __name__ == "__main__":
+    main()

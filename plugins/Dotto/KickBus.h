@@ -16,35 +16,60 @@ namespace dotto {
 class KickBus {
 public:
   static constexpr int kChannels = 4;
-  static constexpr int kSlots = 1 << 15;          // 2048 beats, then it wraps
+  static constexpr int kSlots = 1 << 15;  // 2048 beats, then it wraps
   static constexpr double kPerBeat = 16.0;
   static constexpr double kNone = -1.0e9;
 
-  static KickBus& get() { static KickBus bus; return bus; }
+  static KickBus& get() {
+    static KickBus bus;
+    return bus;
+  }
 
-  void clear() { for (auto& c : mSlot) for (auto& s : c) s.store(kNone, std::memory_order_relaxed); }
+  void clear() {
+    for (auto& channel : mHits) {
+      for (auto& hit : channel)
+        hit.store(kNone, std::memory_order_relaxed);
+    }
+  }
+
   static long long slotOf(double beat) { return (long long)(std::floor(beat * kPerBeat)); }
 
-  void write(int ch, double beat) { at(ch, slotOf(beat)).store(beat, std::memory_order_release); }
-  void erase(int ch, long long slot) { at(ch, slot).store(kNone, std::memory_order_release); }
+  void write(int channel, double beat) {
+    hitAt(channel, slotOf(beat)).store(beat, std::memory_order_release);
+  }
+
+  void erase(int channel, long long slot) {
+    hitAt(channel, slot).store(kNone, std::memory_order_release);
+  }
 
   // Latest hit in (beat - span, beat], or kNone.
-  double latest(int ch, double beat, double span) const {
-    const long long last = slotOf(beat), first = slotOf(beat - span);
-    for (long long s = last; s >= first; --s) {
-      const double v = at(ch, s).load(std::memory_order_acquire);
-      if (v != kNone && slotOf(v) == s && v <= beat && v > beat - span) return v;
+  double latest(int channel, double beat, double span) const {
+    const long long last = slotOf(beat);
+    const long long first = slotOf(beat - span);
+    for (long long slot = last; slot >= first; --slot) {
+      const double hit = hitAt(channel, slot).load(std::memory_order_acquire);
+      // The timeline wraps, so a slot can hold a hit from another part of a long song.
+      const bool belongsHere = hit != kNone && slotOf(hit) == slot;
+      if (belongsHere && hit <= beat && hit > beat - span)
+        return hit;
     }
     return kNone;
   }
 
 private:
   KickBus() { clear(); }
-  static int index(long long s) { return int(((s % kSlots) + kSlots) % kSlots); }
-  std::atomic<double>& at(int ch, long long s) { return mSlot[ch][index(s)]; }
-  const std::atomic<double>& at(int ch, long long s) const { return mSlot[ch][index(s)]; }
-  std::atomic<double> mSlot[kChannels][kSlots];
+
+  // Also right for positions before the start of the song, which are negative.
+  static int wrapped(long long slot) { return int(((slot % kSlots) + kSlots) % kSlots); }
+
+  std::atomic<double>& hitAt(int channel, long long slot) { return mHits[channel][wrapped(slot)]; }
+
+  const std::atomic<double>& hitAt(int channel, long long slot) const {
+    return mHits[channel][wrapped(slot)];
+  }
+
+  std::atomic<double> mHits[kChannels][kSlots];
 };
 static_assert(std::atomic<double>::is_always_lock_free, "KickBus must be lock-free");
 
-} // namespace dotto
+}  // namespace dotto

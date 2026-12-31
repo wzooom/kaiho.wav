@@ -3,52 +3,63 @@
 
 Usage: tools/generate.py <output folder>. Prints the plugin names, separated by semicolons.
 """
-import json, math, pathlib, plistlib, re, shutil, sys
+
+import json
+import math
+import pathlib
+import plistlib
+import re
+import shutil
+import sys
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TYPES = {"effect": ("aufx", 0, "1-1 1-2 2-2", 0), "instrument": ("aumu", 1, "0-2", 1)}
+IPLUG_RESOURCES = ROOT / "iPlug2/Examples/IPlugEffect/resources"
 
-def put(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists() or path.read_text() != text: path.write_text(text)
+# How each kind of plugin is described to Apple ("audio_unit") and to iPlug2 (the rest).
+TYPES = {
+    "effect": {"audio_unit": "aufx", "plug_type": 0, "channel_io": "1-1 1-2 2-2", "midi_in": 0},
+    "instrument": {"audio_unit": "aumu", "plug_type": 1, "channel_io": "0-2", "midi_in": 1},
+}
 
-def q(s): return json.dumps(s, ensure_ascii=False)
+# The window's height in pixels, from top to bottom. core/plugin/Window.h lays it out.
+HEADER_HEIGHT = 64
+HEADER_GAP = 8
+DISPLAY_HEIGHT = 150
+DISPLAY_GAP = 14
+KNOB_ROW_HEIGHT = 110
+KNOBS_PER_ROW = 6
+FOOTER_HEIGHT = 26
 
-def main():
-    out = pathlib.Path(sys.argv[1]); brand = json.loads((ROOT / "brand.json").read_text()); artists = json.loads((ROOT / "artists.json").read_text()); names, ids = [], {}
-    for f in sorted(ROOT.glob("plugins/*/plugin.json")):
-        src, n, p = f.parent, f.parent.name, json.loads(f.read_text()); code, plugtype, io, midi = TYPES[p["type"]]
-        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]+", n): sys.exit(f"{n}: folder names are letters and digits only")
-        if len(p["id"]) != 4 or p["id"].islower() or p["id"] in ids: sys.exit(f"{n}: id must be four characters, unique, with a capital")
-        ids[p["id"]] = n; ver = [int(x) for x in p["version"].split(".")]; hexv = ver[0] << 16 | ver[1] << 8 | ver[2]
-        dsp = (src / "dsp.h").read_text(); table = dsp[dsp.index("kPresets[]"):]; table = table[:table.index("};")]
-        presets = re.findall(r'\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*\{', table); credit = artists.get(n, {})
-        if set(credit) - set(presets): sys.exit(f"{n}: artists.json names presets that do not exist: {set(credit) - set(presets)}")
-        body = dsp[dsp.index("kParams["):]; count = len(re.findall(r"gs::Param::(?:knob|choice|toggle)\(", body[:body.index("};")]))
-        d = out / n; accent = [int(p["accent"][i:i + 2], 16) for i in (0, 2, 4)]
-        height = 64 + 8 + 150 + 14 + math.ceil(count / 6) * 110 + 26
-        put(d / "names.h", "#pragma once\n// Made by tools/generate.py from artists.json.\nnamespace names {\n"
-            f"constexpr const char* kShown[] = {{{', '.join(q(credit.get(x, x)) for x in presets)}}};\n"
-            f"constexpr const char* kAbout[] = {{{', '.join(q(x if x in credit else '') for x in presets)}}};\n"
-            f"constexpr bool kHasArtists = {'true' if credit else 'false'};\nconstexpr const char* kArtistNote = {q(brand['artist_note'])};\n}}\n")
-        copyright = f"Copyright {brand['year']} {brand['name']}"
-        put(d / "config.h", f"""#define PLUG_NAME {q(p['name'])}
-#define PLUG_MFR {q(brand['name'])}
-#define PLUG_VERSION_HEX 0x{hexv:08x}
-#define PLUG_VERSION_STR "{p['version']}"
-#define PLUG_UNIQUE_ID '{p['id']}'
-#define PLUG_MFR_ID '{brand['code']}'
-#define PLUG_URL_STR {q(brand['url'])}
+NAMES_TEMPLATE = """\
+#pragma once
+// Made by tools/generate.py from artists.json.
+namespace names {{
+constexpr const char* kShown[] = {{{shown}}};
+constexpr const char* kAbout[] = {{{about}}};
+constexpr bool kHasArtists = {has_artists};
+constexpr const char* kArtistNote = {artist_note};
+}}
+"""
+
+CONFIG_TEMPLATE = """\
+#define PLUG_NAME {quoted_name}
+#define PLUG_MFR {quoted_maker}
+#define PLUG_VERSION_HEX 0x{version_number:08x}
+#define PLUG_VERSION_STR "{version}"
+#define PLUG_UNIQUE_ID '{id}'
+#define PLUG_MFR_ID '{maker_code}'
+#define PLUG_URL_STR {quoted_url}
 #define PLUG_EMAIL_STR ""
-#define PLUG_COPYRIGHT_STR {q(copyright)}
-#define PLUG_CLASS_NAME GS_{n}
-#define BUNDLE_NAME "{n}"
-#define BUNDLE_MFR "{brand['identifier']}"
+#define PLUG_COPYRIGHT_STR {quoted_copyright}
+#define PLUG_CLASS_NAME GS_{folder}
+#define BUNDLE_NAME "{folder}"
+#define BUNDLE_MFR "{maker_identifier}"
 #define BUNDLE_DOMAIN "com"
-#define SHARED_RESOURCES_SUBPATH "{n}"
-#define PLUG_CHANNEL_IO "{io}"
+#define SHARED_RESOURCES_SUBPATH "{folder}"
+#define PLUG_CHANNEL_IO "{channel_io}"
 #define PLUG_LATENCY 0
-#define PLUG_TYPE {plugtype}
-#define PLUG_DOES_MIDI_IN {midi}
+#define PLUG_TYPE {plug_type}
+#define PLUG_DOES_MIDI_IN {midi_in}
 #define PLUG_DOES_MIDI_OUT 0
 #define PLUG_DOES_MPE 0
 #define PLUG_DOES_STATE_CHUNKS 0
@@ -58,36 +69,201 @@ def main():
 #define PLUG_FPS 60
 #define PLUG_SHARED_RESOURCES 0
 #define PLUG_HOST_RESIZE 0
-#define PLUG_ACCENT_R {accent[0]}
-#define PLUG_ACCENT_G {accent[1]}
-#define PLUG_ACCENT_B {accent[2]}
-#define AUV2_ENTRY GS_{n}_Entry
-#define AUV2_ENTRY_STR "GS_{n}_Entry"
-#define AUV2_FACTORY GS_{n}_Factory
-#define AUV2_VIEW_CLASS GS_{n}_View
-#define AUV2_VIEW_CLASS_STR "GS_{n}_View"
+#define PLUG_ACCENT_R {red}
+#define PLUG_ACCENT_G {green}
+#define PLUG_ACCENT_B {blue}
+#define AUV2_ENTRY GS_{folder}_Entry
+#define AUV2_ENTRY_STR "GS_{folder}_Entry"
+#define AUV2_FACTORY GS_{folder}_Factory
+#define AUV2_VIEW_CLASS GS_{folder}_View
+#define AUV2_VIEW_CLASS_STR "GS_{folder}_View"
 #define APP_NUM_CHANNELS 2
 #define APP_N_VECTOR_WAIT 0
 #define APP_MULT 1
 #define APP_COPY_AUV3 0
 #define APP_SIGNAL_VECTOR_SIZE 64
-""")
-        put(d / "resources" / f"{n}-AU-Info.plist", plistlib.dumps({
-            "AudioComponents": [dict(description=p["tagline"], factoryFunction=f"GS_{n}_Factory", manufacturer=brand["code"], name=f"{brand['name']}: {p['name']}", sandboxSafe=True, subtype=p["id"], type=code, version=hexv)],
-            "AudioUnit Version": f"0x{hexv:08x}", "CFBundleDevelopmentRegion": "English", "CFBundleExecutable": n, "CFBundleGetInfoString": f"{p['name']} {p['version']}, {copyright}",
-            "CFBundleIdentifier": f"com.{brand['identifier']}.audiounit.{n}", "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": n, "CFBundlePackageType": "BNDL", "CFBundleShortVersionString": p["version"],
-            "CFBundleSignature": p["id"], "CFBundleVersion": p["version"], "CSResourcesFileMapped": True, "LSMinimumSystemVersion": "11.0", "NSPrincipalClass": f"GS_{n}_View"}).decode())
-        for x in ("Plugin.cpp", "Plugin.h", "Window.h"): put(d / x, (ROOT / "core/plugin" / x).read_text())
-        ex = ROOT / "iPlug2/Examples/IPlugEffect/resources"
-        for x in ("resource.h", "main.rc", "main.rc_mac_dlg", "main.rc_mac_menu"): put(d / "resources" / x, (ex / x).read_text(errors="replace").replace("IPlugEffect", n))
-        (d / "resources/fonts").mkdir(parents=True, exist_ok=True)
-        for x in ROOT.glob("fonts/*.ttf"): shutil.copyfile(x, d / "resources/fonts" / x.name)
-        put(d / "CMakeLists.txt", f"""project({n} VERSION {p['version']})
-iplug_add_plugin({n}
+"""
+
+CMAKE_TEMPLATE = """\
+project({folder} VERSION {version})
+iplug_add_plugin({folder}
   SOURCES Plugin.cpp Plugin.h resources/resource.h
   RESOURCES resources/fonts/Roboto-Regular.ttf resources/fonts/Jacquard24-Regular.ttf
   FORMATS ${{GS_FORMATS}})
-target_include_directories(_{n}-base INTERFACE "{src.as_posix()}" "{(ROOT / 'core').as_posix()}")
-"""); names.append(n)
-    print(";".join(names), end="")
-if __name__ == "__main__": main()
+target_include_directories(_{folder}-base INTERFACE "{source}" "{core}")
+"""
+
+
+def write_if_changed(path, text):
+    """Leaves an unchanged file alone, so that the next build doesn't compile it again."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() or path.read_text() != text:
+        path.write_text(text)
+
+
+def quote(text):
+    """Text as a C++ string."""
+    return json.dumps(text, ensure_ascii=False)
+
+
+def quote_all(texts):
+    return ", ".join(quote(text) for text in texts)
+
+
+def read_json(path):
+    return json.loads(path.read_text())
+
+
+def table_text(code, start):
+    """The part of a plugin's dsp.h from `start` to the end of that table."""
+    text = code[code.index(start) :]
+    return text[: text.index("};")]
+
+
+def read_preset_names(code):
+    return re.findall(r'\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*\{', table_text(code, "kPresets[]"))
+
+
+def count_params(code):
+    return len(re.findall(r"gs::Param::(?:knob|choice|toggle)\(", table_text(code, "kParams[")))
+
+
+def window_height(param_count):
+    knob_rows = math.ceil(param_count / KNOBS_PER_ROW)
+    display = DISPLAY_HEIGHT + DISPLAY_GAP
+    return HEADER_HEIGHT + HEADER_GAP + display + knob_rows * KNOB_ROW_HEIGHT + FOOTER_HEIGHT
+
+
+class Plugin:
+    """One plugins/<Name>/ folder, and everything the templates need to know about it."""
+
+    def __init__(self, source, brand, artists):
+        self.source = source
+        self.folder = source.name
+        self.meta = read_json(source / "plugin.json")
+        self.type = TYPES[self.meta["type"]]
+        self.brand = brand
+        self.credit = artists.get(self.folder, {})
+        self.copyright = f"Copyright {brand['year']} {brand['name']}"
+
+        major, minor, patch = (int(part) for part in self.meta["version"].split("."))
+        self.version_number = major << 16 | minor << 8 | patch
+
+        code = (source / "dsp.h").read_text()
+        self.presets = read_preset_names(code)
+        self.param_count = count_params(code)
+
+    def check(self, taken_ids):
+        """Stops the build with a plain message if plugin.json or artists.json is wrong."""
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]+", self.folder):
+            sys.exit(f"{self.folder}: folder names are letters and digits only")
+        id = self.meta["id"]
+        if len(id) != 4 or id.islower() or id in taken_ids:
+            sys.exit(f"{self.folder}: id must be four characters, unique, with a capital")
+        unknown = set(self.credit) - set(self.presets)
+        if unknown:
+            sys.exit(f"{self.folder}: artists.json names presets that do not exist: {unknown}")
+
+    def names_header(self):
+        return NAMES_TEMPLATE.format(
+            shown=quote_all(self.credit.get(preset, preset) for preset in self.presets),
+            about=quote_all(preset if preset in self.credit else "" for preset in self.presets),
+            has_artists="true" if self.credit else "false",
+            artist_note=quote(self.brand["artist_note"]),
+        )
+
+    def config_header(self):
+        red, green, blue = bytes.fromhex(self.meta["accent"])
+        return CONFIG_TEMPLATE.format(
+            folder=self.folder,
+            quoted_name=quote(self.meta["name"]),
+            id=self.meta["id"],
+            version=self.meta["version"],
+            version_number=self.version_number,
+            quoted_maker=quote(self.brand["name"]),
+            maker_code=self.brand["code"],
+            maker_identifier=self.brand["identifier"],
+            quoted_url=quote(self.brand["url"]),
+            quoted_copyright=quote(self.copyright),
+            channel_io=self.type["channel_io"],
+            plug_type=self.type["plug_type"],
+            midi_in=self.type["midi_in"],
+            height=window_height(self.param_count),
+            red=red,
+            green=green,
+            blue=blue,
+        )
+
+    def info_plist(self):
+        name = self.meta["name"]
+        version = self.meta["version"]
+        component = {
+            "description": self.meta["tagline"],
+            "factoryFunction": f"GS_{self.folder}_Factory",
+            "manufacturer": self.brand["code"],
+            "name": f"{self.brand['name']}: {name}",
+            "sandboxSafe": True,
+            "subtype": self.meta["id"],
+            "type": self.type["audio_unit"],
+            "version": self.version_number,
+        }
+        plist = {
+            "AudioComponents": [component],
+            "AudioUnit Version": f"0x{self.version_number:08x}",
+            "CFBundleDevelopmentRegion": "English",
+            "CFBundleExecutable": self.folder,
+            "CFBundleGetInfoString": f"{name} {version}, {self.copyright}",
+            "CFBundleIdentifier": f"com.{self.brand['identifier']}.audiounit.{self.folder}",
+            "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundleName": self.folder,
+            "CFBundlePackageType": "BNDL",
+            "CFBundleShortVersionString": version,
+            "CFBundleSignature": self.meta["id"],
+            "CFBundleVersion": version,
+            "CSResourcesFileMapped": True,
+            "LSMinimumSystemVersion": "11.0",
+            "NSPrincipalClass": f"GS_{self.folder}_View",
+        }
+        return plistlib.dumps(plist).decode()
+
+    def cmake_lists(self):
+        return CMAKE_TEMPLATE.format(
+            folder=self.folder,
+            version=self.meta["version"],
+            source=self.source.as_posix(),
+            core=(ROOT / "core").as_posix(),
+        )
+
+    def write_project(self, project):
+        resources = project / "resources"
+        write_if_changed(project / "names.h", self.names_header())
+        write_if_changed(project / "config.h", self.config_header())
+        write_if_changed(resources / f"{self.folder}-AU-Info.plist", self.info_plist())
+        for name in ("Plugin.cpp", "Plugin.h", "Window.h"):
+            write_if_changed(project / name, (ROOT / "core/plugin" / name).read_text())
+        for name in ("resource.h", "main.rc", "main.rc_mac_dlg", "main.rc_mac_menu"):
+            example = (IPLUG_RESOURCES / name).read_text(errors="replace")
+            write_if_changed(resources / name, example.replace("IPlugEffect", self.folder))
+        (resources / "fonts").mkdir(parents=True, exist_ok=True)
+        for font in ROOT.glob("fonts/*.ttf"):
+            shutil.copyfile(font, resources / "fonts" / font.name)
+        write_if_changed(project / "CMakeLists.txt", self.cmake_lists())
+
+
+def main():
+    out = pathlib.Path(sys.argv[1])
+    brand = read_json(ROOT / "brand.json")
+    artists = read_json(ROOT / "artists.json")
+    folders = []
+    taken_ids = set()
+    for path in sorted(ROOT.glob("plugins/*/plugin.json")):
+        plugin = Plugin(path.parent, brand, artists)
+        plugin.check(taken_ids)
+        taken_ids.add(plugin.meta["id"])
+        plugin.write_project(out / plugin.folder)
+        folders.append(plugin.folder)
+    print(";".join(folders), end="")
+
+
+if __name__ == "__main__":
+    main()

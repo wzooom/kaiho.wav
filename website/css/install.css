@@ -1,0 +1,112 @@
+/* The install steps, the closing words and the footer. */
+
+.dark {
+  background: linear-gradient(120deg, var(--ink) 30%, var(--deep));
+  color: #fff;
+}
+.dark :focus-visible {
+  outline-color: #fff;
+}
+.dark small {
+  display: block;
+  max-width: 75ch;
+  margin-top: 22px;
+  font-size: 15px;
+}
+
+ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li h3 {
+  margin: 16px 0 12px;
+  font-size: 46px;
+}
+li svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4/3;
+  background: #fff;
+}
+
+.path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+  margin-top: clamp(32px, 4vw, 56px);
+  padding-top: 24px;
+  border-top: 2px solid #fff;
+}
+.path code {
+  font:
+    500 clamp(15px, 2vw, 24px)/1.3 ui-monospace,
+    Menlo,
+    monospace;
+  overflow-wrap: anywhere;
+}
+.path button {
+  margin: 0;
+  background: #fff;
+  color: var(--ink);
+  border-color: #fff;
+}
+.path button:hover {
+  background: var(--ink);
+  color: #fff;
+}
+
+.why {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 32px 60px;
+  align-items: end;
+  background: linear-gradient(115deg, var(--g3), var(--g2) 50%, var(--g1));
+}
+.why p + p {
+  margin-top: 14px;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  padding: 20px max(4vw, 16px) 32px;
+  border-top: 2px solid var(--ink);
+  background: var(--g1);
+  font-size: 15px;
+}
+footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+footer p {
+  margin-right: auto;
+  align-self: center;
+}
+
+@media (max-width: 1000px) {
+  ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .why {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 460px) {
+  ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  li svg {
+    aspect-ratio: 16/9;
+  }
+}

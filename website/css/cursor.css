@@ -1,4 +1,4 @@
-/* Where each pixel cursor from cursor.js goes. Touch screens never show them. */
+/* Where each pixel cursor from js/cursors.js goes. Touch screens never show them. */
 body,
 label,
 .hero .dock {
@@ -11,7 +11,7 @@ summary,
 select,
 .hues label,
 .hues input,
-#more input[type=checkbox] {
+#more input[type='checkbox'] {
   cursor: var(--cursor-star, pointer);
 }
 
@@ -32,14 +32,14 @@ select,
   cursor: var(--cursor-star, grabbing);
 }
 
-input[type=range],
+input[type='range'],
 .wave input {
   cursor: var(--cursor-slide, ew-resize);
 }
 
 button:disabled,
-button[aria-disabled=true],
+button[aria-disabled='true'],
 #fx:disabled,
-.take button[aria-disabled=true] {
+.take button[aria-disabled='true'] {
   cursor: var(--cursor-arrow, default);
 }

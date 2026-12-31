@@ -9,6 +9,7 @@ Free Audio Units for GarageBand on Mac. Early work in progress: nothing here is 
 | Half Speed | Drops a loop to half speed, an octave lower |
 
 To install a plugin, see [INSTALL.txt](INSTALL.txt). To build or add one, see [AGENTS.md](AGENTS.md).
+Code follows [docs/code-style.md](docs/code-style.md), and every change gets a [review](docs/code-review.md).
 
     make check-all                     sound and ear-safety checks, on any computer
     tools/bootstrap.sh                 fetch iPlug2, then on a Mac:

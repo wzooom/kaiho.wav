@@ -4,23 +4,36 @@ const { test } = require('node:test');
 const joinPkgs = require('./pkg.js');
 const { makePackage, readInstaller } = require('./test-packages.cjs');
 
-const join = async parts => readInstaller(Buffer.from(await (await joinPkgs(parts)).arrayBuffer()));
-const refuses = (bytes, message) => assert.rejects(joinPkgs([{ name: 'Test', buf: bytes }]), { message });
+const join = async (parts) =>
+  readInstaller(Buffer.from(await (await joinPkgs(parts)).arrayBuffer()));
+const refuses = (bytes, message) =>
+  assert.rejects(joinPkgs([{ name: 'Test', buf: bytes }]), { message });
 
 for (const style of ['sha1', 'sha256']) {
   test(`joins two packages with ${style} checksums, leaving their files unchanged`, async () => {
     const first = makePackage({ id: 'wav.kaiho.first', style });
     const second = makePackage({ id: 'wav.kaiho.second', style });
-    const files = await join([{ name: 'First', buf: first.bytes }, { name: 'Second', buf: second.bytes }]);
+    const files = await join([
+      { name: 'First', buf: first.bytes },
+      { name: 'Second', buf: second.bytes },
+    ]);
     assert.equal(Object.keys(files).length, 7);
-    for (const [folder, { contents }] of [['p1.pkg', first], ['p2.pkg', second]]) {
-      for (const [name, content] of Object.entries(contents)) assert.deepEqual(files[`${folder}/${name}`], content);
+    for (const [folder, { contents }] of [
+      ['p1.pkg', first],
+      ['p2.pkg', second],
+    ]) {
+      for (const [name, content] of Object.entries(contents))
+        assert.deepEqual(files[`${folder}/${name}`], content);
     }
     const distribution = files.Distribution.toString();
     ['first', 'second'].forEach((name, i) => {
       const id = `wav.kaiho.${name}`;
       assert.ok(distribution.includes(`<line choice="${id}"/>`));
-      assert.ok(distribution.includes(`<choice id="${id}" title="${i ? 'Second' : 'First'}"><pkg-ref id="${id}"/></choice>`));
+      assert.ok(
+        distribution.includes(
+          `<choice id="${id}" title="${i ? 'Second' : 'First'}"><pkg-ref id="${id}"/></choice>`,
+        ),
+      );
       assert.match(distribution, new RegExp(`<pkg-ref id="${id}" [^>]*>#p${i + 1}\\.pkg<`));
     });
     assert.match(distribution, /enable_currentUserHome="true" enable_localSystem="false"/);
@@ -51,7 +64,10 @@ test('refuses damaged packages', async () => {
 });
 
 test('refuses files that are not complete packages', async () => {
-  await refuses(Buffer.from('<!DOCTYPE html><p>Not found, sorry about that</p>'), /not a \.pkg file/);
+  await refuses(
+    Buffer.from('<!DOCTYPE html><p>Not found, sorry about that</p>'),
+    /not a \.pkg file/,
+  );
   await refuses(makePackage({ id: 'wav.kaiho.test', leaveOut: 'Payload' }).bytes, /has no Payload/);
   await refuses(makePackage({ id: 'wav.kaiho.test', style: 'md5' }).bytes, /unknown checksum/);
 });

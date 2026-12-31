@@ -1,0 +1,225 @@
+/* The player for an instrument: controls and a keyboard take the place of the clip and the switch.
+   js/instrument-controls.js adds the class "plays" to the player to show this layout. */
+
+.inst {
+  display: none;
+}
+.dock.plays .see,
+.dock.plays #fx {
+  display: none;
+}
+.dock.plays .inst {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 10px 16px 12px;
+}
+.dock.plays .deck {
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 290px);
+}
+.dock.plays #demos {
+  height: 0;
+  min-height: 100%;
+}
+
+/* The main controls, above the keyboard. */
+.set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  align-items: center;
+  font-size: 15px;
+}
+.set label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.set button {
+  margin-left: auto;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+/* The keyboard: w is a white key, b is a black key, ring is a key that is heard but not held. */
+.kb {
+  position: relative;
+  display: flex;
+  height: 138px;
+  border: 2px solid var(--ink);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.kb button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  touch-action: none;
+}
+.kb .w {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  padding-bottom: 7px;
+  border-right: 2px solid var(--ink);
+  background: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.kb .w:last-of-type {
+  border-right: 0;
+}
+.kb .b {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 58%;
+  padding-bottom: 5px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+.kb kbd {
+  font:
+    400 13px/1 'Host Grotesk',
+    system-ui,
+    sans-serif;
+  pointer-events: none;
+}
+.kb span {
+  pointer-events: none;
+}
+.kb .ring {
+  box-shadow: inset 0 -8px var(--v1);
+}
+.kb .down {
+  background: linear-gradient(var(--v0), var(--v1));
+  color: #fff;
+}
+.kb button:focus-visible {
+  outline-offset: -5px;
+}
+.kb .b:focus-visible,
+.kb .down:focus-visible {
+  outline-color: #fff;
+}
+
+#say {
+  min-height: 21px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* The rest of the controls, shown by the "All controls" button. */
+#more {
+  display: none;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 26px;
+  padding: 10px 16px 14px;
+  border-top: 2px solid var(--ink);
+  font-size: 15px;
+}
+.dock.plays.open #more {
+  display: grid;
+}
+#more label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 44px;
+}
+#more input[type='range'] {
+  grid-column: 1/-1;
+}
+#more input[type='checkbox'] {
+  appearance: none;
+  width: 44px;
+  height: 22px;
+  margin: 0;
+  border: 2px solid var(--ink);
+  background: linear-gradient(var(--ink), var(--ink)) 3px center/14px 12px no-repeat;
+  cursor: pointer;
+}
+#more input[type='checkbox']:checked {
+  background:
+    linear-gradient(var(--ink), var(--ink)) calc(100% - 3px) center/14px 12px no-repeat,
+    linear-gradient(90deg, var(--v0), var(--v1));
+}
+#more small {
+  grid-column: 1/-1;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+/* Touch screens have no computer keys to name. */
+@media (hover: none) {
+  .kb kbd {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .dock.plays .deck {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dock.plays .deck > * {
+    grid-column: 1;
+    border-left: 0;
+  }
+  .dock.plays .deck > .inst {
+    grid-row: 1;
+  }
+  .dock.plays #demos {
+    grid-row: 2;
+    height: 134px;
+    min-height: 0;
+    border-top: 2px solid var(--ink);
+  }
+  .dock.plays #play {
+    grid-row: 3;
+    grid-auto-flow: column;
+    align-items: center;
+    width: auto;
+    min-height: 58px;
+    border-top: 2px solid var(--ink);
+  }
+}
+
+@media (max-width: 640px) {
+  .dock.plays .inst {
+    padding: 4px 10px 10px;
+  }
+  .set {
+    gap: 0 8px;
+    font-size: 14px;
+  }
+  .set label {
+    gap: 2px;
+  }
+  .kb {
+    height: 150px;
+  }
+  #more {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 4px 18px;
+    padding: 8px 12px 12px;
+    font-size: 14px;
+  }
+}

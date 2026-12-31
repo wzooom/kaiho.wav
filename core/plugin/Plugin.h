@@ -7,6 +7,7 @@
 #include <atomic>
 
 constexpr int kNumParams = int(std::size(PluginDSP::kParams));
+constexpr int kNumPresets = int(std::size(PluginDSP::kPresets));
 
 class PLUG_CLASS_NAME final : public iplug::Plugin {
 public:
@@ -15,17 +16,22 @@ public:
   void ProcessBlock(iplug::sample** inputs, iplug::sample** outputs, int nFrames) override;
   void ProcessMidiMsg(const iplug::IMidiMsg& msg) override;
 
-  float playhead() const { return mHead.load(std::memory_order_relaxed); }
-  int currentPreset() const;          // -1 once a knob has been moved
-  void choosePreset(int i);
+  float playhead() const { return mPlayhead.load(std::memory_order_relaxed); }
+  int currentPreset() const;  // -1 once a knob has been moved
+  void choosePreset(int preset);
 
 private:
   static constexpr int kMaxEvents = 1024;
+
+  void addParam(int index);
+  void addEvent(const gs::NoteEvent& event);
+  bool matchesPreset(int preset) const;
+
   PluginDSP mDSP;
   gs::EarGuard mGuard;
-  gs::NoteEvent mEvents[kMaxEvents];
+  gs::NoteEvent mEvents[kMaxEvents];  // for the next block, in time order
   int mNumEvents = 0;
-  double mRate = 0;
-  int mBlock = 0;
-  std::atomic<float> mHead{-1.f};
+  double mSampleRate = 0;  // 0 until OnReset
+  int mMaxBlock = 0;
+  std::atomic<float> mPlayhead{-1.f};  // written by the audio thread, read by the window
 };

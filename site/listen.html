@@ -1,60 +1,499 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Hear the plugins</title>
-<meta name="claude:search" content="A listening page for three free GarageBand plugins: Dotto, Easy Chords and Half Speed. Press play on a clip, then flip a switch to hear the effect off and on without losing your place. White page with black waveforms, bright colours and pixel blackletter titles. An A/B audio comparison player.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jacquard+24&family=Roboto:wght@400;500;700&display=swap">
-<style>
-*{box-sizing:border-box;min-width:0}
-body{margin:0;color-scheme:light;background:#fff radial-gradient(#d3d3d9 1px,transparent 1.2px) 0 0/14px 14px;color:#0a0a0b;font:16px/1.5 Roboto,system-ui,sans-serif;overflow-x:clip}
-h1,h2{font-family:"Jacquard 24","Old English Text MT",serif;font-weight:400;line-height:.95;margin:0}
-h1{font-size:clamp(52px,13vw,104px)}h2{font-size:clamp(44px,9vw,72px)}h3{margin:0;font-size:18px;line-height:1.25}
-header,section,footer{padding:clamp(24px,4vw,52px) max(5vw,16px)}header p,section>p{max-width:60ch;margin:12px 0 0}
-header{padding-bottom:12px}
-.bar{position:sticky;top:0;z-index:2;background:#0a0a0b;color:#fff;padding:8px max(5vw,16px);display:flex;gap:14px;align-items:center}
-.bar label{display:flex;gap:10px;align-items:center;flex:1;max-width:340px}.bar input{flex:1;accent-color:#ff2b1a;height:44px}
-.bar output{margin-left:auto;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-section{border-top:3px solid #0a0a0b;background:var(--a)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px;margin-top:24px}
-article{background:#fff;padding:14px;display:flex;flex-direction:column;gap:10px}
-article p{margin:0;font-size:14px;color:#4a4a52}article small{font-size:13px;color:#4a4a52;margin-top:auto}article a{color:inherit}
-svg{display:block;width:100%;height:84px;background:#0a0a0b}
-.row{display:flex;gap:8px}button{font:500 16px Roboto,system-ui,sans-serif;height:48px;border:2px solid #0a0a0b;background:#fff;color:#0a0a0b;border-radius:24px;padding:0 20px;cursor:pointer}
-button.play{background:#0a0a0b;color:#fff;flex:none;width:92px}.sw{flex:1;display:flex}.sw button{flex:1;padding:0}.sw button:first-child{border-radius:24px 0 0 24px;border-right:0}.sw button:last-child{border-radius:0 24px 24px 0}
-.sw [aria-pressed=true]{background:var(--a);font-weight:700;box-shadow:inset 0 0 0 2px #0a0a0b}
-:focus-visible{outline:3px solid #0a0a0b;outline-offset:2px}button.play:focus-visible{outline-color:var(--a)}
-footer{background:#0a0a0b;color:#fff;font-size:14px}footer p{max-width:70ch;margin:0 0 8px}
-</style></head><body>
-<header><h1>Hear the plugins</h1><p>Press Play, then flip between Off and On while it loops. Volume starts low on purpose. On an iPhone, turn silent mode off first.</p></header>
-<div class="bar"><label for="vol">Volume <input id="vol" type="range" min="0" max="100" value="35"></label><output id="now">Nothing playing</output></div>
-<main id="list"></main>
-<footer><p>These clips come from the plugins' own sound code. Off and On are matched in loudness. Where a kick is added, it is added after the effect and is the same in both, so only the ducked sound changes.</p><p>Artist presets are inspired by each artist's published work. No artist made or endorsed them.</p></footer>
-<script>{
-const list=document.getElementById('list'),vol=document.getElementById('vol'),now=document.getElementById('now');
-const el=(t,p={},...k)=>{const e=document.createElement(t);Object.assign(e,p);e.append(...k);return e};
-let ctx,master,cur=null;const cache={};
-const level=()=>(vol.value/100)**1.6;
-const buf=u=>cache[u]??=fetch(u).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}).then(b=>ctx.decodeAudioData(b)).catch(e=>{delete cache[u];throw e});
-function wave(d,color){const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),n=d.onPeaks.length;s.setAttribute('viewBox',`0 0 ${n} 100`);s.setAttribute('preserveAspectRatio','none');s.setAttribute('aria-hidden','true');
- const path=()=>{const p=document.createElementNS(ns,'path');s.append(p);return p},a=path(),b=path(),h=document.createElementNS(ns,'rect');h.setAttribute('width',.8);h.setAttribute('height',100);h.setAttribute('x',-5);h.setAttribute('fill','#fff');s.append(h);
- const top=Math.max(...d.onPeaks,...(d.offPeaks||[0])),shape=p=>p.map((v,i)=>{const y=v/top*46;return`M${i+.15} ${50-y}h.7v${2*y}h-.7z`}).join('');
- return{s,head:x=>h.setAttribute('x',x*n),show:on=>{a.setAttribute('d',shape(on||!d.offPeaks?d.onPeaks:d.offPeaks));a.setAttribute('fill',on?color:'#8a8a93');b.setAttribute('d','')}}}
-function stop(){if(!cur)return;const c=cur;cur=null;c.dead=true;if(c.gain){const t=ctx.currentTime;c.gain.gain.setTargetAtTime(0,t,.015);c.src.forEach(s=>s.stop(t+.12))}c.play.textContent='Play';c.w.head(-1);now.textContent='Nothing playing'}
-async function start(c){stop();ctx??=new(window.AudioContext||window.webkitAudioContext)();if(!master){master=ctx.createGain();master.gain.value=level();master.connect(ctx.destination)}ctx.resume();
- cur=c;c.dead=false;c.play.textContent='Loading';c.gain=null;
- try{const[on,off]=await Promise.all([buf(c.d.on),c.d.off?buf(c.d.off):null]);if(c.dead||cur!==c)return;
- const t=ctx.currentTime+.06,len=Math.min(on.duration,c.d.beats*60/c.d.bpm);c.gain=ctx.createGain();c.gain.gain.setValueAtTime(0,t);c.gain.gain.linearRampToValueAtTime(1,t+.25);c.gain.connect(master);c.src=[];c.mix={};
- for(const[k,b]of[['on',on],['off',off]])if(b){const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.loop=true;s.loopEnd=len;g.gain.value=(k==='on')===c.on?1:0;s.connect(g).connect(c.gain);s.start(t);c.src.push(s);c.mix[k]=g}
- c.t=t;c.len=len;c.play.textContent='Stop';now.textContent=c.d.title+', '+c.d.preset;tick()}catch(e){if(cur===c)stop();now.textContent='That clip did not load. Try again.'}}
-function flip(c,on){c.on=on;c.bOn?.setAttribute('aria-pressed',on);c.bOff?.setAttribute('aria-pressed',!on);c.w.show(on);if(cur===c&&c.gain)for(const k in c.mix)c.mix[k].gain.setTargetAtTime((k==='on')===on?1:0,ctx.currentTime,.012)}
-function tick(){const c=cur;if(!c||!c.gain)return;c.w.head(Math.max(0,(ctx.currentTime-c.t)%c.len/c.len));requestAnimationFrame(tick)}
-vol.addEventListener('input',()=>master?.gain.setTargetAtTime(level(),ctx.currentTime,.03));
-const say={Dotto:'Try the synth clip first. With Dotto on, the chords drop out of the way of every kick and swell back.',EasyChords:'An instrument, so there is no Off. Every clip is played with one finger, one key at a time.',HalfSpeed:'Flip it on and the loop drops to half speed, an octave lower.'};
-const lic=l=>({'CC-BY 3.0':'https://creativecommons.org/licenses/by/3.0/','CC-BY 4.0':'https://creativecommons.org/licenses/by/4.0/','CC0 1.0':'https://creativecommons.org/publicdomain/zero/1.0/'})[l];
-fetch('data.json').then(r=>r.json()).then(all=>{for(const{plugin:p,demos}of all){
- const g=el('div',{className:'grid'}),s=el('section',{},el('h2',{textContent:p.name}),el('p',{textContent:p.description}),el('p',{textContent:say[p.name.replace(' ','')]||''}),g);s.style.setProperty('--a','#'+p.accent);list.append(s);
- for(const d of demos){const c={d,on:!d.off,w:wave(d,'#'+p.accent)};c.play=el('button',{className:'play',textContent:'Play'});c.play.setAttribute('aria-label','Play or stop '+d.title+', '+d.preset);c.play.onclick=()=>cur===c?stop():start(c);
-  const row=el('div',{className:'row'},c.play);if(d.off){c.bOff=el('button',{textContent:'Off',onclick:()=>flip(c,false)});c.bOn=el('button',{textContent:'On',onclick:()=>flip(c,true)});row.append(el('div',{className:'sw'},c.bOff,c.bOn))}
-  const a=el('article',{},el('h3',{textContent:d.preset}),el('p',{textContent:[d.about,d.title,Math.round(d.bpm)+' BPM',d.layer?'kick added':''].filter(Boolean).join(', ')}),c.w.s,row);
-  if(d.url){const m=el('small');m.append(el('a',{href:d.url.replace('http:','https:'),textContent:d.credit}),', ',lic(d.licence)?el('a',{href:lic(d.licence),textContent:d.licence}):d.licence);a.append(m)}
-  flip(c,c.on);g.append(a)}}}).catch(()=>{list.textContent='The clips did not load. Reload the page to try again.'});
-}</script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hear the plugins</title>
+    <meta
+      name="claude:search"
+      content="A listening page for three free GarageBand plugins: Dotto, Easy Chords and Half Speed. Press play on a clip, then flip a switch to hear the effect off and on without losing your place. White page with black waveforms, bright colours and pixel blackletter titles. An A/B audio comparison player."
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Jacquard+24&family=Roboto:wght@400;500;700&display=swap"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        color-scheme: light;
+        background: #fff radial-gradient(#d3d3d9 1px, transparent 1.2px) 0 0/14px 14px;
+        color: #0a0a0b;
+        font:
+          16px/1.5 Roboto,
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      h1,
+      h2 {
+        font-family: 'Jacquard 24', 'Old English Text MT', serif;
+        font-weight: 400;
+        line-height: 0.95;
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(52px, 13vw, 104px);
+      }
+      h2 {
+        font-size: clamp(44px, 9vw, 72px);
+      }
+      h3 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.25;
+      }
+      header,
+      section,
+      footer {
+        padding: clamp(24px, 4vw, 52px) max(5vw, 16px);
+      }
+      header p,
+      section > p {
+        max-width: 60ch;
+        margin: 12px 0 0;
+      }
+      header {
+        padding-bottom: 12px;
+      }
+      .bar {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: #0a0a0b;
+        color: #fff;
+        padding: 8px max(5vw, 16px);
+        display: flex;
+        gap: 14px;
+        align-items: center;
+      }
+      .bar label {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex: 1;
+        max-width: 340px;
+      }
+      .bar input {
+        flex: 1;
+        accent-color: #ff2b1a;
+        height: 44px;
+      }
+      .bar output {
+        margin-left: auto;
+        font-size: 14px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      section {
+        border-top: 3px solid #0a0a0b;
+        background: var(--accent);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+        gap: 14px;
+        margin-top: 24px;
+      }
+      article {
+        background: #fff;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      article p {
+        margin: 0;
+        font-size: 14px;
+        color: #4a4a52;
+      }
+      article small {
+        font-size: 13px;
+        color: #4a4a52;
+        margin-top: auto;
+      }
+      article a {
+        color: inherit;
+      }
+      svg {
+        display: block;
+        width: 100%;
+        height: 84px;
+        background: #0a0a0b;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+      }
+      button {
+        font:
+          500 16px Roboto,
+          system-ui,
+          sans-serif;
+        height: 48px;
+        border: 2px solid #0a0a0b;
+        background: #fff;
+        color: #0a0a0b;
+        border-radius: 24px;
+        padding: 0 20px;
+        cursor: pointer;
+      }
+      button.play {
+        background: #0a0a0b;
+        color: #fff;
+        flex: none;
+        width: 92px;
+      }
+      .switch {
+        flex: 1;
+        display: flex;
+      }
+      .switch button {
+        flex: 1;
+        padding: 0;
+      }
+      .switch button:first-child {
+        border-radius: 24px 0 0 24px;
+        border-right: 0;
+      }
+      .switch button:last-child {
+        border-radius: 0 24px 24px 0;
+      }
+      .switch [aria-pressed='true'] {
+        background: var(--accent);
+        font-weight: 700;
+        box-shadow: inset 0 0 0 2px #0a0a0b;
+      }
+      :focus-visible {
+        outline: 3px solid #0a0a0b;
+        outline-offset: 2px;
+      }
+      button.play:focus-visible {
+        outline-color: var(--accent);
+      }
+      footer {
+        background: #0a0a0b;
+        color: #fff;
+        font-size: 14px;
+      }
+      footer p {
+        max-width: 70ch;
+        margin: 0 0 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Hear the plugins</h1>
+      <p>
+        Press Play, then flip between Off and On while it loops. Volume starts low on purpose. On an
+        iPhone, turn silent mode off first.
+      </p>
+    </header>
+    <div class="bar">
+      <label for="vol">Volume <input id="vol" type="range" min="0" max="100" value="35" /></label>
+      <output id="now">Nothing playing</output>
+    </div>
+    <main id="list"></main>
+    <footer>
+      <p>
+        These clips come from the plugins' own sound code. Off and On are matched in loudness. Where
+        a kick is added, it is added after the effect and is the same in both, so only the ducked
+        sound changes.
+      </p>
+      <p>
+        Artist presets are inspired by each artist's published work. No artist made or endorsed
+        them.
+      </p>
+    </footer>
+    <script type="module">
+      const list = document.getElementById('list');
+      const volume = document.getElementById('vol');
+      const nowPlaying = document.getElementById('now');
+
+      const FADE_IN_SECONDS = 0.25;
+      const SVG = 'http://www.w3.org/2000/svg';
+      const OFF_COLOR = '#8a8a93';
+
+      const HINTS = {
+        Dotto:
+          'Try the synth clip first. With Dotto on, the chords drop out of the way of every kick and swell back.',
+        EasyChords:
+          'An instrument, so there is no Off. Every clip is played with one finger, one key at a time.',
+        HalfSpeed: 'Flip it on and the loop drops to half speed, an octave lower.',
+      };
+
+      const LICENCE_LINKS = {
+        'CC-BY 3.0': 'https://creativecommons.org/licenses/by/3.0/',
+        'CC-BY 4.0': 'https://creativecommons.org/licenses/by/4.0/',
+        'CC0 1.0': 'https://creativecommons.org/publicdomain/zero/1.0/',
+      };
+
+      function element(tag, properties = {}, ...children) {
+        const node = document.createElement(tag);
+        Object.assign(node, properties);
+        node.append(...children);
+        return node;
+      }
+
+      // ---- Sound ----
+
+      let context = null;
+      let master = null;
+      let current = null; // the player that is loading or playing
+      const buffers = {};
+
+      // Bends the slider so that its lower half stays quiet.
+      function masterLevel() {
+        return (volume.value / 100) ** 1.6;
+      }
+
+      // Browsers only allow sound after a press, so this waits for the first one.
+      function openAudio() {
+        if (!context) {
+          context = new (window.AudioContext || window.webkitAudioContext)();
+          master = context.createGain();
+          master.gain.value = masterLevel();
+          master.connect(context.destination);
+        }
+        context.resume();
+      }
+
+      async function fetchBuffer(url) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`${url}: ${response.status}`);
+        return context.decodeAudioData(await response.arrayBuffer());
+      }
+
+      function loadBuffer(url) {
+        if (!buffers[url]) {
+          buffers[url] = fetchBuffer(url);
+          // Forget a failed download, so that pressing Play again retries it.
+          buffers[url].catch(() => delete buffers[url]);
+        }
+        return buffers[url];
+      }
+
+      // ---- Waveforms ----
+
+      function svgElement(tag, attributes) {
+        const node = document.createElementNS(SVG, tag);
+        for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+        return node;
+      }
+
+      class Waveform {
+        constructor(demo, color) {
+          this.on = demo.onPeaks;
+          this.off = demo.offPeaks ?? demo.onPeaks;
+          this.color = color;
+          this.tallest = Math.max(...this.on, ...this.off);
+          this.bars = svgElement('path', {});
+          this.playhead = svgElement('rect', { width: 0.8, height: 100, x: -5, fill: '#fff' });
+          this.svg = svgElement('svg', {
+            viewBox: `0 0 ${this.on.length} 100`,
+            preserveAspectRatio: 'none',
+            'aria-hidden': 'true',
+          });
+          this.svg.append(this.bars, this.playhead);
+        }
+
+        show(isOn) {
+          const path = (isOn ? this.on : this.off).map((peak, i) => {
+            const height = (peak / this.tallest) * 46;
+            return `M${i + 0.15} ${50 - height}h.7v${2 * height}h-.7z`;
+          });
+          this.bars.setAttribute('d', path.join(''));
+          this.bars.setAttribute('fill', isOn ? this.color : OFF_COLOR);
+        }
+
+        // `position` runs from 0 to 1. Below 0 hides the playhead.
+        movePlayhead(position) {
+          this.playhead.setAttribute('x', position * this.on.length);
+        }
+      }
+
+      // ---- Players ----
+
+      // One clip. Off and on play together from the start, and flipping the switch crossfades between
+      // them, so the listener never loses their place.
+      class Player {
+        constructor(demo, color) {
+          this.demo = demo;
+          this.isOn = !demo.off;
+          this.waveform = new Waveform(demo, color);
+          this.fade = null; // set while there is sound
+          this.sources = [];
+          this.versionGains = {};
+          this.playButton = element('button', { className: 'play', textContent: 'Play' });
+          this.playButton.setAttribute('aria-label', `Play or stop ${demo.title}, ${demo.preset}`);
+          this.playButton.onclick = () => (current === this ? this.stop() : this.start());
+          if (demo.off) {
+            this.offButton = element('button', {
+              textContent: 'Off',
+              onclick: () => this.flip(false),
+            });
+            this.onButton = element('button', {
+              textContent: 'On',
+              onclick: () => this.flip(true),
+            });
+          }
+          this.flip(this.isOn);
+        }
+
+        async start() {
+          current?.stop();
+          openAudio();
+          current = this;
+          this.playButton.textContent = 'Loading';
+          const attempt = {};
+          this.attempt = attempt;
+          try {
+            const { on, off } = this.demo;
+            const loaded = await Promise.all([loadBuffer(on), off ? loadBuffer(off) : null]);
+            // Something else may have been pressed while this was loading.
+            if (current === this && this.attempt === attempt) this.play(...loaded);
+          } catch {
+            if (current === this && this.attempt === attempt) this.stop();
+            nowPlaying.textContent = 'That clip did not load. Try again.';
+          }
+        }
+
+        play(onBuffer, offBuffer) {
+          const { demo } = this;
+          this.startTime = context.currentTime + 0.06;
+          this.loopSeconds = Math.min(onBuffer.duration, (demo.beats * 60) / demo.bpm);
+          this.fade = context.createGain();
+          this.fade.gain.setValueAtTime(0, this.startTime);
+          this.fade.gain.linearRampToValueAtTime(1, this.startTime + FADE_IN_SECONDS);
+          this.fade.connect(master);
+          this.sources = [];
+          this.versionGains = {};
+          this.addVersion('on', onBuffer);
+          if (offBuffer) this.addVersion('off', offBuffer);
+
+          this.playButton.textContent = 'Stop';
+          nowPlaying.textContent = `${demo.title}, ${demo.preset}`;
+          this.followSound();
+        }
+
+        addVersion(version, buffer) {
+          const source = context.createBufferSource();
+          source.buffer = buffer;
+          source.loop = true;
+          source.loopEnd = this.loopSeconds;
+          const gain = context.createGain();
+          gain.gain.value = this.versionLevel(version);
+          source.connect(gain).connect(this.fade);
+          source.start(this.startTime);
+          this.sources.push(source);
+          this.versionGains[version] = gain;
+        }
+
+        versionLevel(version) {
+          return (version === 'on') === this.isOn ? 1 : 0;
+        }
+
+        stop() {
+          current = null;
+          if (this.fade) {
+            const now = context.currentTime;
+            this.fade.gain.setTargetAtTime(0, now, 0.015);
+            for (const source of this.sources) source.stop(now + 0.12);
+            this.fade = null;
+          }
+          this.playButton.textContent = 'Play';
+          this.waveform.movePlayhead(-1);
+          nowPlaying.textContent = 'Nothing playing';
+        }
+
+        flip(isOn) {
+          this.isOn = isOn;
+          this.onButton?.setAttribute('aria-pressed', isOn);
+          this.offButton?.setAttribute('aria-pressed', !isOn);
+          this.waveform.show(isOn);
+          if (!this.fade) return;
+          for (const [version, gain] of Object.entries(this.versionGains)) {
+            gain.gain.setTargetAtTime(this.versionLevel(version), context.currentTime, 0.012);
+          }
+        }
+
+        followSound() {
+          if (current !== this || !this.fade) return;
+          const elapsed = context.currentTime - this.startTime;
+          this.waveform.movePlayhead(Math.max(0, (elapsed % this.loopSeconds) / this.loopSeconds));
+          requestAnimationFrame(() => this.followSound());
+        }
+      }
+
+      // ---- The page ----
+
+      function creditLine(demo) {
+        const source = element('a', {
+          href: demo.url.replace('http:', 'https:'),
+          textContent: demo.credit,
+        });
+        const link = LICENCE_LINKS[demo.licence];
+        const licence = link
+          ? element('a', { href: link, textContent: demo.licence })
+          : demo.licence;
+        return element('small', {}, source, ', ', licence);
+      }
+
+      function demoCard(demo, color) {
+        const player = new Player(demo, color);
+        const controls = element('div', { className: 'row' }, player.playButton);
+        if (demo.off) {
+          controls.append(
+            element('div', { className: 'switch' }, player.offButton, player.onButton),
+          );
+        }
+        const tempo = `${Math.round(demo.bpm)} BPM`;
+        const details = [demo.about, demo.title, tempo, demo.layer ? 'kick added' : ''];
+        const card = element(
+          'article',
+          {},
+          element('h3', { textContent: demo.preset }),
+          element('p', { textContent: details.filter(Boolean).join(', ') }),
+          player.waveform.svg,
+          controls,
+        );
+        if (demo.url) card.append(creditLine(demo));
+        return card;
+      }
+
+      function pluginSection({ plugin, demos }) {
+        const color = `#${plugin.accent}`;
+        const section = element(
+          'section',
+          {},
+          element('h2', { textContent: plugin.name }),
+          element('p', { textContent: plugin.description }),
+          element('p', { textContent: HINTS[plugin.name.replace(' ', '')] ?? '' }),
+          element('div', { className: 'grid' }, ...demos.map((demo) => demoCard(demo, color))),
+        );
+        section.style.setProperty('--accent', color);
+        return section;
+      }
+
+      async function showPlugins() {
+        try {
+          const response = await fetch('data.json');
+          const plugins = await response.json();
+          list.append(...plugins.map(pluginSection));
+        } catch {
+          list.textContent = 'The clips did not load. Reload the page to try again.';
+        }
+      }
+
+      volume.addEventListener('input', () => {
+        master?.gain.setTargetAtTime(masterLevel(), context.currentTime, 0.03);
+      });
+      showPlugins();
+    </script>
+  </body>
+</html>

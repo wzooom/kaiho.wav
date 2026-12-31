@@ -21,9 +21,14 @@ function writeXar(tableXml, style, heap) {
 
 /* A component package like the ones pkgbuild makes. `leaveOut` drops one of its files. */
 function makePackage({ id, style = 'sha1', leaveOut }) {
-  const info = `<pkg-info identifier="${id}" version="0.1.0" install-location="/Library/Audio/Plug-Ins/Components">`
-    + '<payload numberOfFiles="9" installKBytes="2100"/></pkg-info>';
-  const contents = { PackageInfo: Buffer.from(info), Bom: randomBytes(3000), Payload: randomBytes(50000) };
+  const info =
+    `<pkg-info identifier="${id}" version="0.1.0" install-location="/Library/Audio/Plug-Ins/Components">` +
+    '<payload numberOfFiles="9" installKBytes="2100"/></pkg-info>';
+  const contents = {
+    PackageInfo: Buffer.from(info),
+    Bom: randomBytes(3000),
+    Payload: randomBytes(50000),
+  };
   delete contents[leaveOut];
 
   const heap = [];
@@ -32,11 +37,12 @@ function makePackage({ id, style = 'sha1', leaveOut }) {
   for (const [name, content] of Object.entries(contents)) {
     const zipped = name !== 'Payload';
     const stored = zipped ? deflateSync(content) : content;
-    entries += `<file id="${heap.length + 1}"><data><length>${stored.length}</length><offset>${offset}</offset><size>${content.length}</size>`
-      + `<encoding style="application/${zipped ? 'x-gzip' : 'octet-stream'}"/>`
-      + `<extracted-checksum style="${style}">${hash(style, content).toString('hex')}</extracted-checksum>`
-      + `<archived-checksum style="${style}">${hash(style, stored).toString('hex')}</archived-checksum></data>`
-      + `<type>file</type><name>${name}</name></file>`;
+    entries +=
+      `<file id="${heap.length + 1}"><data><length>${stored.length}</length><offset>${offset}</offset><size>${content.length}</size>` +
+      `<encoding style="application/${zipped ? 'x-gzip' : 'octet-stream'}"/>` +
+      `<extracted-checksum style="${style}">${hash(style, content).toString('hex')}</extracted-checksum>` +
+      `<archived-checksum style="${style}">${hash(style, stored).toString('hex')}</archived-checksum></data>` +
+      `<type>file</type><name>${name}</name></file>`;
     heap.push(stored);
     offset += stored.length;
   }
@@ -63,7 +69,7 @@ function readInstaller(bytes) {
       folders.pop();
       continue;
     }
-    const value = pattern => inside.match(pattern)[1];
+    const value = (pattern) => inside.match(pattern)[1];
     folders.push(value(/<name>(.*?)<\/name>/));
     if (inside.includes('<type>directory')) continue;
     const start = Number(value(/<offset>(\d+)/));
