@@ -198,37 +198,86 @@ inline void checkBrokenTransport(Bench& bench) {
                fmt("peak %.1f dB", toDb(loudest)));
 }
 
-// More events in one block than there is room for, with the note-off among those that are lost.
-inline void checkTooManyEvents(Bench& bench) {
-  constexpr int kFrames = 256;
-  constexpr int kUnusedController = 3;
-  const auto params = defaults<Plugin>();
-  auto plugin = newPlugin();
-  auto events = std::make_unique<gs::EventQueue>();
-  auto playBlock = [&] {
+// Plays a held note, then more events in one block than there is room for. The note ends in that
+// block too, before or after the rest.
+class EventFlood {
+public:
+  EventFlood(int presetIndex, bool noteEndsFirst) : mParams(preset<Plugin>(presetIndex)) {
+    constexpr int kUnusedController = 3;
+    constexpr int kHeldBlocks = 100;
+    mEvents->add({0, gs::NoteEvent::Control, gs::kSustainPedal, 1});
+    mEvents->add({0, gs::NoteEvent::On, 60, 0.8});
+    for (int i = 0; i < kHeldBlocks; ++i) {
+      mHeldStep = std::max(mHeldStep, playBlock());
+    }
+
+    if (noteEndsFirst) {
+      endNote();
+    }
+    for (int i = 0; i < gs::EventQueue::kMaxEvents; ++i) {
+      mEvents->add({0, gs::NoteEvent::Control, kUnusedController, 0.5});
+    }
+    if (!noteEndsFirst) {
+      endNote();
+    }
+    mFloodStep = playBlock();
+  }
+
+  // The biggest jump between two samples in the flooded block, against those of the held note.
+  double click() const { return mFloodStep / std::max(mHeldStep, 1e-3); }
+
+  double levelLongAfter() {
+    Run stopped;
+    stopped.playing = false;
+    const Audio later = stream(*mPlugin, silence(2, 10, kRate), mParams, stopped);
+    return rms(later, later[0].size() - size_t(kRate));
+  }
+
+private:
+  void endNote() {
+    mEvents->add({0, gs::NoteEvent::Control, gs::kSustainPedal, 0});
+    mEvents->add({0, gs::NoteEvent::Off, 60, 0});
+  }
+
+  // Returns the biggest step, counting the one from the block before.
+  double playBlock() {
+    constexpr int kFrames = 256;
     Audio out(2, std::vector<double>(kFrames));
     double* outputs[2] = {out[0].data(), out[1].data()};
-    events->keepWithin(kFrames);
-    plugin->process({nullptr, outputs, 2, kFrames, params.data(), gs::Transport{kBpm, 0, false},
-                     events->data(), events->size()});
-    events->clear();
-  };
-  events->add({0, gs::NoteEvent::Control, gs::kSustainPedal, 1});
-  events->add({0, gs::NoteEvent::On, 60, 0.8});
-  playBlock();
-  events->add({0, gs::NoteEvent::Control, gs::kSustainPedal, 0});
-  events->add({0, gs::NoteEvent::Off, 60, 0});
-  for (int i = 0; i < gs::EventQueue::kMaxEvents; ++i) {
-    events->add({0, gs::NoteEvent::Control, kUnusedController, 0.5});
+    mEvents->keepWithin(kFrames);
+    mPlugin->process({nullptr, outputs, 2, kFrames, mParams.data(), gs::Transport{kBpm, 0, false},
+                      mEvents->data(), mEvents->size()});
+    mEvents->clear();
+    double step = biggestStep(out);
+    for (int c = 0; c < 2; ++c) {
+      step = std::max(step, levelOf(out[c].front() - mLastSample[c]));
+      mLastSample[c] = out[c].back();
+    }
+    return step;
   }
-  playBlock();
 
-  Run stopped;
-  stopped.playing = false;
-  const Audio later = stream(*plugin, silence(2, 10, kRate), params, stopped);
-  const double lastSecond = rms(later, later[0].size() - size_t(kRate));
-  bench.expect(lastSecond < 1e-4, "a flood of events never leaves a note hanging",
-               fmt("%.0f dB", toDb(lastSecond)));
+  std::vector<double> mParams;
+  std::unique_ptr<Plugin> mPlugin = newPlugin();
+  std::unique_ptr<gs::EventQueue> mEvents = std::make_unique<gs::EventQueue>();
+  double mLastSample[2] = {0, 0};
+  double mHeldStep = 0;
+  double mFloodStep = 0;
+};
+
+inline void checkTooManyEvents(Bench& bench) {
+  double loudestAfter = 0;
+  double worstClick = 0;
+  for (int i = 0; i < kNumPresets; ++i) {
+    for (bool noteEndsFirst : {true, false}) {
+      EventFlood flood(i, noteEndsFirst);
+      worstClick = std::max(worstClick, flood.click());
+      loudestAfter = std::max(loudestAfter, flood.levelLongAfter());
+    }
+  }
+  bench.expect(loudestAfter < 1e-4, "a flood of events never leaves a note hanging",
+               fmt("%.0f dB", toDb(loudestAfter)));
+  bench.expect(worstClick < 1.5, "a flood of events never clicks",
+               fmt("biggest jump %.1f times the held note's", worstClick));
 }
 
 // `loudChannel` gets the blast, and the other one an ordinary sound.

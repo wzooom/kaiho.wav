@@ -34,12 +34,13 @@ public:
 
 private:
   // There are too many events to keep. A lost note-off would leave its note hanging, so forget them
-  // all, and let go of every note before anything else.
+  // all, and before anything else let go of every note and centre the pitch wheel.
   void startOver() {
     constexpr int kFirst = INT_MIN;  // keepWithin() moves it to the start of the block
     mEvents[0] = {kFirst, NoteEvent::Control, kSustainPedal, 0};
     mEvents[1] = {kFirst, NoteEvent::Control, kAllNotesOff, 0};
-    mSize = 2;
+    mEvents[2] = {kFirst, NoteEvent::Bend, 0, 0};
+    mSize = 3;
   }
 
   NoteEvent mEvents[kMaxEvents];

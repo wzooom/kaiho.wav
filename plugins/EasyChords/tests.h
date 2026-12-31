@@ -50,6 +50,7 @@ struct Player {
   std::vector<double> params = defaults<Plugin>();
   bool playing = true;
   double beat = 0;
+  double bpm = 120;
   int mostVoices = 0;
 
   explicit Player(int sound = Plugin::kSupersaw) {
@@ -69,11 +70,11 @@ struct Player {
                                           2,
                                           frames,
                                           params.data(),
-                                          {kBpm, beat, playing},
+                                          {bpm, beat, playing},
                                           events.data(),
                                           int(events.size())});
       if (playing) {
-        beat += frames * (kBpm / 60) / kRate;
+        beat += frames * (bpm / 60) / kRate;
       }
       mostVoices = std::max(mostVoices, plugin.busyVoices());
     }
@@ -82,7 +83,6 @@ struct Player {
 
 private:
   static constexpr int kBlock = 256;
-  static constexpr double kBpm = 120;
 
   static std::vector<Event> eventsInBlock(const std::vector<KeyEvent>& keys, int start,
                                           int frames) {
@@ -595,7 +595,7 @@ static void checkJumpingEndsOldNotes(Bench& bench) {
                "jumping to another part ends the old notes and keeps the new one");
 }
 
-static void checkBrokenPositionHidesNoJump(Bench& bench) {
+static void checkJumpAfterBrokenPosition(Bench& bench) {
   Player player(Plugin::kPad);
   player.play(0.5, {press(60)});
   player.beat = NAN;
@@ -605,6 +605,18 @@ static void checkBrokenPositionHidesNoJump(Bench& bench) {
   player.play(1);
   bench.expect(heldThrough == kDefaultChordVoices && player.plugin.heldVoices() == 0,
                "a position that isn't a number changes nothing, and a jump after it is noticed");
+}
+
+static void checkJumpAfterBrokenTempo(Bench& bench) {
+  Player player(Plugin::kPad);
+  player.play(0.5, {press(60)});
+  player.bpm = NAN;
+  player.play(0.1);
+  player.bpm = 120;
+  player.beat = 64;
+  player.play(1);
+  bench.expect(player.plugin.heldVoices() == 0,
+               "a jump after a tempo that isn't a number is noticed");
 }
 
 static void checkLivePlaying(Bench& bench) {
@@ -936,7 +948,8 @@ static void pluginTests(Bench& bench) {
 
   checkStoppingEndsNotes(bench);
   checkJumpingEndsOldNotes(bench);
-  checkBrokenPositionHidesNoJump(bench);
+  checkJumpAfterBrokenPosition(bench);
+  checkJumpAfterBrokenTempo(bench);
   checkLivePlaying(bench);
   checkStoppingKeepsLiveChord(bench);
   checkChangesUnderHeldChord(bench);
