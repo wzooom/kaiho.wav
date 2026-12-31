@@ -34,7 +34,7 @@ public:
   int UnserializeState(const iplug::IByteChunk& chunk, int startPos) override;
 
   const catcher::Listener& listener() const { return mDSP.listener(); }
-  bool isRecording() const { return mDSP.isRecording(); }
+  void clearNotes();
   bool writeMidiFile(const std::string& path);
 #endif
 

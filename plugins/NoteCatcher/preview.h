@@ -12,7 +12,7 @@ namespace catcher {
 // three copies: one being written, one being played, and one waiting in between.
 class Score {
 public:
-  static constexpr int kMaxNotes = 4096;  // in each line
+  static constexpr int kMaxNotes = 8192;  // in each line
   static constexpr int kLines = 2;        // the tune, and its harmony
 
   struct Item {

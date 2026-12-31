@@ -220,6 +220,11 @@ int PLUG_CLASS_NAME::UnserializeState(const IByteChunk& chunk, int startPos) {
   return endPos;
 }
 
+void PLUG_CLASS_NAME::clearNotes() {
+  const NotesLock lock(mNotesMutex);
+  mDSP.listener().clear();
+}
+
 bool PLUG_CLASS_NAME::writeMidiFile(const std::string& path) {
   std::vector<std::uint8_t> bytes;
   {

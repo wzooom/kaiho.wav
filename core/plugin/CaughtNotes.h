@@ -16,18 +16,14 @@ public:
     mBottomLine = area.GetFromBottom(kLineHeight);
     mNotesArea = area.GetReducedFromTop(kLineHeight).GetReducedFromBottom(kLineHeight);
     mSaveButton = mBottomLine.GetFromRight(130);
+    mClearButton = mTopLine.GetReducedFromRight(255).GetFromRight(60);
   }
 
   bool IsDirty() override {
     const PLUG_CLASS_NAME::NotesLock lock(mPlugin.notesMutex());
     const catcher::Listener& listener = mPlugin.listener();
     std::string message = mSaveFailed ? kSaveFailed : listener.message();
-    std::string status;
-    if (listener.isKeepingOldNotes()) {
-      status = "Kept from last time. Turn Catch off and on to start again.";
-    } else if (mPlugin.isRecording()) {
-      status = "Listening";
-    }
+    std::string status = listener.status();
     const int version = listener.version();
     const bool changed = version != mVersion || message != mMessage || status != mStatus;
     mVersion = version;
@@ -49,8 +45,9 @@ public:
     }
     drawNotes(g, caught);
     g.DrawText(leftText, mMessage.c_str(), mBottomLine);
-    g.DrawText(actionText, "Drag the notes out of here", mTopLine);
+    g.DrawText(actionText, "Drag onto a software instrument track", mTopLine);
     g.DrawText(actionText, "Save as a file", mSaveButton);
+    g.DrawText(actionText, "Clear", mClearButton);
   }
 
   void OnMouseDown(float x, float y, const IMouseMod&) override {
@@ -69,8 +66,12 @@ public:
   }
 
   void OnMouseUp(float x, float y, const IMouseMod&) override {
-    if (!mHasDragged && mSaveButton.Contains(x, y) && hasNotes())
+    if (mHasDragged || !hasNotes())
+      return;
+    if (mSaveButton.Contains(x, y))
       saveAsFile();
+    else if (mClearButton.Contains(x, y))
+      mPlugin.clearNotes();
   }
 
 private:
@@ -125,7 +126,7 @@ private:
   static constexpr const char* kFileName = PLUG_NAME ".mid";
 
   PLUG_CLASS_NAME& mPlugin;
-  IRECT mTopLine, mBottomLine, mNotesArea, mSaveButton;
+  IRECT mTopLine, mBottomLine, mNotesArea, mSaveButton, mClearButton;
   std::string mMessage, mStatus;
   int mVersion = -1;
   bool mSaveFailed = false, mHasDragged = false;

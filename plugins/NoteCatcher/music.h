@@ -167,9 +167,7 @@ struct Arrangement {
 
 class Arranger {
 public:
-  // `origin` is where the grid is counted from: the start of the song, or the first note.
-  static Arrangement arrange(const std::vector<HeardNote>& heard, const Settings& settings,
-                             double origin) {
+  static Arrangement arrange(const std::vector<HeardNote>& heard, const Settings& settings) {
     Arrangement result;
     const std::vector<HeardNote> kept = withoutShortOnes(heard, settings.shortest);
     result.key = KeyFinder(kept).find(settings.key, settings.scale);
@@ -177,7 +175,7 @@ public:
     for (const HeardNote& note : kept)
       tune.push_back(finish(note, result.key, settings));
     if (settings.grid > 0)
-      snapToGrid(tune, settings.grid, origin);
+      snapToGrid(tune, settings.grid);
     result.notes = withHarmony(tune, result.key, settings.harmony);
     return result;
   }
@@ -232,10 +230,8 @@ private:
   }
 
   // One note at a time stays one note at a time. When two land on the same line, the longer wins.
-  static void snapToGrid(std::vector<Note>& tune, double grid, double origin) {
-    auto nearestLine = [&](double beat) {
-      return origin + grid * std::floor((beat - origin) / grid + 0.5);
-    };
+  static void snapToGrid(std::vector<Note>& tune, double grid) {
+    auto nearestLine = [&](double beat) { return grid * std::floor(beat / grid + 0.5); };
     std::vector<Note> snapped;
     std::vector<double> heardLengths;
     for (Note note : tune) {

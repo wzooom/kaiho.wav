@@ -220,7 +220,6 @@ private:
 
 static std::vector<double> with(const Changes& changes) {
   auto params = defaults<NC>();
-  params[NC::kCatch] = 1;
   for (auto& change : changes)
     params[change.first] = change.second;
   return params;
@@ -385,8 +384,8 @@ static void testMainJob(Bench& t) {
   const Marks marks = compare(caught.notes, tune, 120);
   t.expect(isRight(marks) && !caught.soundsUnclear, "eight notes come back in the right places",
            describe(marks));
-  t.expect(caught.isPlaced && caught.firstBar == 9 && caught.lastBar == 11,
-           "and it says where to drop them", scenario.plugin->listener().message());
+  t.expect(caught.firstBar == 9 && caught.lastBar == 11, "and it says where to drop them",
+           scenario.plugin->listener().message());
 
   const ReadFile file = MidiReader::read(scenario.plugin->listener().midiFile());
   bool same = file.isGood && file.notes.size() == tune.size();
@@ -811,88 +810,283 @@ static void testTimingControls(Bench& t) {
            fmt("%d notes, then %d", int(low), int(high)));
 }
 
-// ---- Takes ----
+// ---- Playing again ----
 
+// A tune with one note on every beat, starting a quarter of a beat late.
 static Audio bars(const std::vector<int>& pitches, double beats) {
-  Audio audio = play({}, tuneOf(pitches, 0.25, 1, 0.8), beats / 2);
-  return audio;
+  return play({}, tuneOf(pitches, 0.25, 1, 0.8), beats / 2);
+}
+
+static std::vector<int> joined(std::vector<int> pitches, const std::vector<int>& more) {
+  pitches.insert(pitches.end(), more.begin(), more.end());
+  return pitches;
+}
+
+// A song that can be played from anywhere, as in a host.
+struct Playback {
+  Scenario scenario;
+
+  // Goes on from the last sound without stopping, or jumps there.
+  std::vector<int> play(double beat, const Audio& audio) {
+    scenario.host.startBeat = beat;
+    return pitchesOf(scenario.hear(audio));
+  }
+  std::vector<int> stop() {
+    scenario.stop();
+    return pitches();
+  }
+  std::vector<int> pitches() { return pitchesOf(scenario.result()); }
+  std::string message() const { return scenario.plugin->listener().message(); }
+  std::string status() const { return scenario.plugin->listener().status(); }
+};
+
+static const std::vector<int> kUp = {60, 62, 64, 65};
+static const std::vector<int> kDown = {67, 65, 64, 62};
+static const std::vector<int> kHigh = {72, 71, 69, 67};
+
+static void testNothingToPress(Bench& t) {
+  NC plugin;
+  plugin.reset(kRate, 256);
+  const auto params = defaults<NC>();
+  Run host;
+  host.bpm = 120;
+  host.startBeat = 16;
+  plugin.finish(params.data());
+  const std::string before = plugin.listener().message();
+  std::string during;
+  int updates = 0;
+  int wasteful = 0;
+  const Audio audio = bars(kUp, 4);
+  const size_t frames = size_t(0.02 * kRate);  // as often as the window side gets its turn
+  int version = plugin.listener().version();
+  for (size_t at = 0; at + frames <= audio[0].size(); at += frames) {
+    Audio part = silence(2, 0, kRate);
+    for (int c = 0; c < 2; ++c)
+      part[c].assign(audio[c].begin() + at, audio[c].begin() + at + frames);
+    host.startBeat = 16 + at / kRate * 2;
+    stream(plugin, part, params, host);
+    while (plugin.work(params.data())) {
+      if (++wasteful > 2000)
+        break;
+    }
+    updates += plugin.listener().version() != version;
+    version = plugin.listener().version();
+    if (at < frames * 20)
+      during = plugin.listener().message();
+  }
+  host.playing = false;
+  stream(plugin, silence(2, 0.05, kRate), params, host);
+  plugin.finish(params.data());
+  t.expect(pitchesOf(plugin.listener().caught()) == kUp,
+           "a new plugin catches as soon as the song plays, with nothing pressed");
+  const std::string after = plugin.listener().message();
+  t.expect(before == "Press play. The notes appear here." &&
+               during == "Listening. The notes appear here." &&
+               after == "Bar 5. Drop the notes at bar 5.",
+           "and says what to do", before + " / " + during + " / " + after);
+  t.expect(updates >= 3 && updates <= 10, "the notes appear while it plays, a few times a second",
+           fmt("%d times in 2 seconds", updates));
+}
+
+static void testPlayingAgain(Bench& t) {
+  Playback song;
+  song.play(16, bars(joined(joined(kUp, kDown), kUp), 12));
+  song.stop();
+  const std::vector<int> all = joined(joined(kUp, kDown), kUp);
+  t.expect(song.pitches() == all, "three bars are caught", song.message());
+
+  song.play(20, bars(kHigh, 4));
+  const std::vector<int> middle = joined(joined(kUp, kHigh), kUp);
+  t.expect(song.stop() == middle, "playing the middle bar again refreshes only that bar",
+           song.message());
+
+  // From the middle of the second bar to the middle of the third.
+  song.play(22, bars(kDown, 4));
+  t.expect(song.stop() == middle, "bars that were not played all the way through stay");
+
+  bool stays = true;
+  for (double beat : {16.0, 18.4, 21.0, 23.9}) {
+    for (double seconds : {0.05, 0.5, 1.2}) {
+      Audio moment = noise(seconds, kRate, 0.3);
+      song.play(beat, moment);
+      stays = stays && song.stop() == middle;
+      song.play(beat, silence(2, seconds, kRate));
+      stays = stays && song.stop() == middle;
+    }
+  }
+  t.expect(stays, "a moment of playback anywhere changes nothing");
+
+  song.play(16, silence(2, 6, kRate));
+  const bool kept = song.stop() == middle;
+  t.expect(kept, "a track that is muted all the way through changes nothing", song.status());
+
+  // 50 ms of a low note, 34 dB down, then nothing.
+  song.play(16, play({}, {{0, 0.1, 50, 0.1}}, 6));
+  t.expect(song.stop() == middle, "nor does the tail of an echo");
+
+  Audio cut = bars(joined(joined(kUp, kHigh), kUp), 12);
+  for (auto& channel : cut)
+    std::fill(channel.begin() + size_t(2 * kRate), channel.begin() + size_t(4 * kRate), 0.0);
+  song.play(16, cut);
+  t.expect(song.stop() == joined(kUp, kUp), "a bar that has been emptied loses its notes");
+
+  song.play(40, bars(kDown, 4));
+  t.expect(song.stop() == joined(joined(kUp, kUp), kDown), "a part further on is added",
+           song.message());
+  song.play(0, bars(kHigh, 4));
+  t.expect(song.stop() == joined(kHigh, joined(joined(kUp, kUp), kDown)),
+           "and so is one from before", song.message());
+}
+
+// Where one take ends and the next begins.
+static void testEdges(Bench& t) {
+  const Audio tune = bars(kUp, 4);
+  Playback fresh;
+  fresh.play(16, tune);
+  fresh.stop();
+  Playback after;
+  after.play(200, noise(0.5, kRate, 0.9));
+  after.play(16, tune);
+  after.stop();
+  t.expect(fresh.scenario.plugin->listener().save() == after.scenario.plugin->listener().save(),
+           "a take holds nothing of the sound from before a jump");
+
+  Playback late;
+  late.play(16, tune);
+  late.stop();
+  late.play(16.05, bars(kHigh, 3.9));
+  t.expect(late.stop() == kHigh, "a bar still counts when the host starts and stops 25 ms off");
+
+  Audio wholeBar = play({}, {{0, 8, 57, 0.8}}, 4);  // sounding from start to end
+  for (auto& channel : wholeBar)
+    channel =
+        std::vector<double>(channel.begin() + size_t(kRate), channel.begin() + size_t(3 * kRate));
+  Playback apart;
+  apart.play(16, wholeBar);
+  apart.play(40, wholeBar);
+  t.expect(apart.stop() == std::vector<int>{57, 57}, "no note crosses a part never played");
+  apart.play(29, bars({64, 65}, 2.5));
+  t.expect(apart.stop() == std::vector<int>{57, 64, 65, 57},
+           "and even part of a bar is caught if nothing was there before");
+}
+
+static void testOtherBars(Bench& t) {
+  // Bars of three beats.
+  Playback song;
+  const auto params = song.scenario.params;
+  auto playFrom = [&](double beat, const std::vector<int>& pitches) {
+    song.scenario.host.startBeat = beat;
+    stream(*song.scenario.plugin, bars(pitches, double(pitches.size())), params,
+           song.scenario.host);
+    song.scenario.host.playing = false;
+    stream(*song.scenario.plugin, silence(2, 0.05, kRate), params, song.scenario.host);
+    song.scenario.host.playing = true;
+    song.scenario.plugin->finish(params.data(), 3);
+    return pitchesOf(song.scenario.plugin->listener().caught());
+  };
+  playFrom(3, {60, 62, 64, 65, 67, 65});
+  const bool one = playFrom(6, {72, 71, 69}) == std::vector<int>{60, 62, 64, 72, 71, 69};
+  const bool two = playFrom(4, {55, 55, 55, 55}) == std::vector<int>{60, 62, 64, 72, 71, 69};
+  t.expect(one && two, "bars follow the time signature", song.message());
 }
 
 static void testCycles(Bench& t) {
-  // Bars 5 to 6 going round, with the track changed between passes.
-  const std::vector<int> first = {60, 62, 64, 65, 67, 65, 64, 62};
-  const std::vector<int> second = {67, 65, 64, 62, 60, 62, 64, 67};
-  const std::vector<int> third = {72, 71, 69, 67, 65, 64, 62, 60};
-  Scenario scenario;
-  auto pass = [&](const Audio& audio) {
-    scenario.host.startBeat = 16;
-    return pitchesOf(scenario.hear(audio));
-  };
-  const bool one = pass(bars(first, 8)) == first;
-  const bool two = pass(bars(second, 8)) == second;
+  const std::vector<int> first = joined(kUp, kDown);
+  const std::vector<int> second = joined(kDown, kHigh);
+  const std::vector<int> third = joined(kHigh, kUp);
+  Playback song;
+  const bool one = song.play(16, bars(first, 8)) == first;
+  song.play(16, bars(second, 8));
   Audio partial = bars(third, 8);
   for (auto& channel : partial)
-    channel.resize(size_t(1.8 * kRate));
-  const bool kept = pass(partial) == second;
-  scenario.stop();
-  const bool stillKept = pitchesOf(scenario.result()) == second;
-  t.expect(one && two, "in a cycle, each full pass replaces the one before");
-  t.expect(kept && stillKept, "stopping part of the way through keeps the last full pass");
-  t.expect(scenario.result().firstBar == 5 && scenario.result().lastBar == 6,
-           "and its place in the song", scenario.plugin->listener().message());
+    channel.resize(size_t(3 * kRate));
+  song.play(16, partial);
+  const std::vector<int> stopped = song.stop();
+  t.expect(one && stopped == joined(kHigh, kHigh),
+           "in a cycle, each bar is refreshed once it has been played through", song.message());
 
-  // The cycle is made shorter while it plays.
-  Scenario shorter;
-  shorter.host.startBeat = 16;
-  shorter.hear(bars(first, 8));
-  shorter.host.startBeat = 16;
-  shorter.hear(bars({67, 65, 64, 62}, 4));
-  shorter.host.startBeat = 16;
-  shorter.hear(bars({72}, 1));
-  t.expect(pitchesOf(shorter.result()) == std::vector<int>{67, 65, 64, 62},
-           "a cycle made shorter still keeps its last full pass");
+  Playback odd;
+  odd.play(16, bars(joined(kUp, kUp), 8));
+  odd.stop();
+  // From the third beat to the second beat of the next bar, three times.
+  for (int i = 0; i < 3; ++i)
+    odd.play(18, bars(kHigh, 4));
+  t.expect(odd.stop() == std::vector<int>{60, 62, 72, 71, 69, 67, 64, 65},
+           "a cycle that starts and ends in the middle of a bar is refreshed too");
+
+  Playback tiny;
+  for (int i = 0; i < 6; ++i)
+    tiny.play(18, play({}, {{0.1, 0.8, 64, 0.8}}, 0.5));
+  t.expect(tiny.stop() == std::vector<int>{64}, "a cycle of half a second is caught");
+
+  // Playing from bar 5, and clicking back once from the middle of bar 6.
+  Playback clicked;
+  clicked.play(16, bars(joined(kUp, kUp), 8));
+  clicked.stop();
+  clicked.play(16, bars(joined(kUp, kHigh), 6.5));
+  clicked.play(16, bars(kUp, 4));
+  t.expect(clicked.stop() == joined(kUp, kUp), "clicking back once is not a cycle");
+
+  // One note of six bars, with a cycle around its middle.
+  Playback held;
+  const Audio longNote = play({}, {{0, 24, 57, 0.8}}, 12);
+  held.play(16, longNote);
+  held.stop();
+  Audio middle = longNote;
+  for (auto& channel : middle)
+    channel = std::vector<double>(channel.begin() + size_t(4 * kRate),
+                                  channel.begin() + size_t(8 * kRate));
+  for (int i = 0; i < 6; ++i)
+    held.play(24, middle);
+  held.stop();
+  const auto& notes = held.scenario.result().notes;
+  const double length = notes.empty() ? 0 : notes.front().length;
+  t.expect(notes.size() == 1 && length > 23.8, "a long note stays whole when a cycle cuts it",
+           fmt("%d notes, the first of %.2f beats", int(notes.size()), length));
 }
 
-static void testJumps(Bench& t) {
-  const std::vector<int> first = {60, 62, 64, 65};
-  const std::vector<int> second = {67, 65, 64};
-  Scenario scenario;
-  scenario.host.startBeat = 8;
-  scenario.hear(bars(first, 4));
-  scenario.host.startBeat = 40;
-  const auto& caught = scenario.hear(bars(second, 4));
-  t.expect(pitchesOf(caught) == second && caught.firstBar == 11, "a jump starts a new take");
+static void testStopping(Bench& t) {
+  Playback song;
+  song.play(16, bars(kUp, 4));
+  song.stop();
+  song.scenario.host.playing = false;
+  song.play(16, bars(kHigh, 4));
+  const bool kept = song.pitches() == kUp && !song.scenario.plugin->isRecording();
+  song.scenario.host.playing = true;
+  t.expect(kept, "nothing is caught while the song is stopped");
 
-  scenario.stop();
-  scenario.host.startBeat = 8;
-  const bool replaced = pitchesOf(scenario.hear(bars(first, 4))) == first;
-  t.expect(replaced && caught.firstBar == 3, "stopping and playing again starts a new take");
-
-  scenario.stop();
-  scenario.host.startBeat = 0;
-  const bool kept = pitchesOf(scenario.hear(silence(2, 3, kRate))) == first;
-  t.expect(kept, "playing silence does not lose the notes");
-
-  // 50 ms of a low note, 34 dB down, then nothing.
-  Audio echo = play({}, {{0, 0.1, 50, 0.1}}, 3);
-  scenario.stop();
-  scenario.host.startBeat = 0;
-  t.expect(pitchesOf(scenario.hear(echo)) == first, "nor does the tail of an echo");
-
-  scenario.stop();
-  scenario.plugin->reset(48000, 512);
-  t.expect(pitchesOf(scenario.result()) == first, "nor does a reset from the host");
-  scenario.plugin->reset(kRate, 256);
+  song.scenario.plugin->reset(48000, 512);
+  t.expect(song.pitches() == kUp, "a reset from the host loses nothing");
+  song.scenario.plugin->reset(kRate, 256);
   Scenario shut;  // nobody listens until after the reset
-  stream(*shut.plugin, bars(second, 4), shut.params, shut.host);
+  stream(*shut.plugin, bars(kUp, 4), shut.params, shut.host);
   shut.plugin->reset(kRate, 256);
-  t.expect(pitchesOf(shut.result()) == second, "even if the window was shut the whole time");
+  t.expect(pitchesOf(shut.result()) == kUp, "even if the window side was busy the whole time");
+}
 
-  scenario.params[NC::kCatch] = 0;
-  scenario.host.startBeat = 8;
-  scenario.hear(bars(second, 4));
-  t.expect(pitchesOf(caught) == first && !scenario.plugin->isRecording(),
-           "with Catch off, nothing is recorded");
+static void testHolding(Bench& t) {
+  Playback song;
+  song.play(16, bars(kUp, 4));
+  song.stop();
+  song.scenario.set(NC::kHold, 1);
+  song.play(16, bars(kHigh, 4));
+  const bool isStill = song.stop() == kUp && !song.scenario.plugin->isRecording();
+  const std::string status = song.status();
+  song.scenario.set(NC::kHold, 0);
+  song.play(16, bars(kHigh, 4));
+  t.expect(isStill && song.stop() == kHigh, "Hold notes keeps them until it is turned off", status);
+}
+
+static void testClearing(Bench& t) {
+  Playback song;
+  song.play(16, bars(kUp, 4));
+  song.scenario.plugin->listener().clear();
+  const bool isAtOnce = song.scenario.plugin->listener().caught().notes.empty();
+  const bool isEmpty = song.pitches().empty();
+  // The song never stopped.
+  song.play(20, bars(kDown, 4));
+  t.expect(isAtOnce && isEmpty && song.stop() == kDown,
+           "Clear forgets the notes, and goes on listening from there", song.message());
 }
 
 static void testTempoChange(Bench& t) {
@@ -905,63 +1099,115 @@ static void testTempoChange(Bench& t) {
   scenario.hear(play(fast, tuneOf({60, 62, 64, 65}, 32.25, 1, 0.7), 2));
   scenario.host.bpm = 90;
   const auto& caught = scenario.hear(play(slow, tuneOf({67, 65, 64, 62}, 36.25, 1, 0.7), 4));
-  const Marks marks =
-      compare(caught.notes, tuneOf({60, 62, 64, 65, 67, 65, 64, 62}, 32.25, 1, 1), 120);
+  const auto wanted = tuneOf({60, 62, 64, 65, 67, 65, 64, 62}, 32.25, 1, 1);
+  Marks marks = compare(caught.notes, wanted, 120);
   t.expect(isRight(marks), "notes stay on their beats through a change of tempo", describe(marks));
+
+  // The bar after the change, played on its own.
+  scenario.stop();
+  scenario.host.startBeat = 36;
+  scenario.hear(play(slow, tuneOf({67, 65, 64, 62}, 36.25, 1, 0.7), 4));
+  scenario.stop();
+  marks = compare(caught.notes, wanted, 120);
+  t.expect(isRight(marks), "also when only a part is played again", describe(marks));
 }
 
 static void testNoSongPosition(Bench& t) {
   const Audio audio = render({}, eightNotes(0, 1));
+  std::string messages;
+  bool isEmpty = true;
   for (bool saysPlaying : {false, true}) {
     // One host never plays. The other says it does, but its song position stands still.
     NC plugin;
     plugin.reset(kRate, 256);
     const auto params = with({});
-    Audio out = audio;
     for (size_t at = 0; at + 256 <= audio[0].size(); at += 256) {
+      Audio out = silence(2, 0.01, kRate);
       const double* in[2] = {audio[0].data() + at, audio[1].data() + at};
-      double* to[2] = {out[0].data() + at, out[1].data() + at};
-      plugin.process({in, to, 2, 256, params.data(), {120, 0, saysPlaying}, nullptr, 0});
+      double* to[2] = {out[0].data(), out[1].data()};
+      plugin.process({in, to, 2, 256, params.data(), {120, 7, saysPlaying}, nullptr, 0});
     }
     finishWork(plugin, params);
-    const auto& caught = plugin.listener().caught();
-    const ReadFile file = MidiReader::read(plugin.listener().midiFile());
-    bool right = !caught.isPlaced && file.isGood && file.notes.size() == 8;
-    for (int i = 0; right && i < 8; ++i) {
-      right = file.notes[i].pitch == kEight[i] && std::abs(file.notes[i].start - i) < 0.06;
-    }
-    t.expect(right && out == audio,
-             saysPlaying ? "a song position that never moves: starts at the first note"
-                         : "no song at all: starts at the first note",
-             plugin.listener().message());
+    isEmpty = isEmpty && plugin.listener().caught().isEmpty && !plugin.isRecording();
+    messages += plugin.listener().message() + " ";
   }
+  t.expect(isEmpty, "with no song position, nothing is caught", messages);
+
+  Playback song;
+  song.play(16, bars(kUp, 4));
+  auto& scenario = song.scenario;
+  scenario.host.startBeat = 20;
+  for (int i = 0; i < 400; ++i)  // the song hangs, and goes on
+    song.play(20, noise(256 / kRate, kRate, 0.3));
+  scenario.stop();
+  const size_t heard = scenario.plugin->listener().save().size();
+  Playback plain;
+  plain.play(16, bars(kUp, 4));
+  plain.stop();
+  const size_t expected = plain.scenario.plugin->listener().save().size();
+  constexpr size_t kOneFrame = 6;  // the first block after the song hangs looks like any other
+  t.expect(heard <= expected + kOneFrame, "nor is anything after the song has hung");
+  song.play(20, bars(kDown, 4));
+  t.expect(song.stop() == joined(kUp, kDown), "a song that hangs for a moment loses nothing");
 }
 
-static void testFiveMinutes(Bench& t) {
+// ---- Long songs, and the work it takes ----
+
+static void testLongSongs(Bench& t) {
   Player player;
-  const Audio audio = play(player, tuneOf({60, 64, 67, 65, 62, 71, 69, 60}, 0, 0.5, 0.45), 2);
+  const Audio audio = play(player, tuneOf(kEight, 0, 0.5, 0.45), 2);
   Scenario scenario;
   scenario.host.block = 1024;
   double slowest = 0;
+  double total = 0;
   auto workOnce = [&] {
     // Time on the processor, so that a busy computer does not fail the test.
     const std::clock_t start = std::clock();
     const bool more = scenario.plugin->work(scenario.params.data());
-    slowest = std::max(slowest, 1000.0 * (std::clock() - start) / CLOCKS_PER_SEC);
+    const double ms = 1000.0 * (std::clock() - start) / CLOCKS_PER_SEC;
+    slowest = std::max(slowest, ms);
+    total += ms;
     return more;
   };
-  // The window is shut for all of it, so all of the work is still waiting at the end.
-  for (int i = 0; i < 155; ++i) {
-    stream(*scenario.plugin, audio, scenario.params, scenario.host);
-    scenario.host.startBeat += 4;
-  }
-  int slices = 1;
-  while (workOnce())
-    ++slices;
+  auto playBars = [&](int first, int count) {
+    for (int i = first; i < first + count; ++i) {
+      scenario.host.startBeat = 4 * i;
+      stream(*scenario.plugin, audio, scenario.params, scenario.host);
+      while (workOnce()) {
+      }
+    }
+  };
+  playBars(0, 460);  // a little over 15 minutes
   const auto& caught = scenario.plugin->listener().caught();
+  scenario.stop();
+  scenario.result();
   const double seconds = caught.notes.empty() ? 0 : caught.notes.back().start / 2;
-  t.expect(caught.isFull && caught.notes.size() == 1200 && seconds > 299 && seconds < 300,
-           "it stops at five minutes and says so", scenario.plugin->listener().message());
+  const size_t count = caught.notes.size();
+  t.expect(caught.isFull && count >= 3600 && seconds > 900 && seconds < 910,
+           "15 minutes fit, and it says so when a song is longer",
+           scenario.plugin->listener().message());
+  t.expect(total / 920 < 30, "keeping up with a song takes little work",
+           fmt("%.1f ms for every second of the longest song", total / 920));
+
+  total = 0;
+  playBars(100, 10);
+  scenario.stop();
+  scenario.result();
+  t.expect(caught.notes.size() == count && total / 20 < 40,
+           "and so does playing a part of it again, which still works when it is full",
+           fmt("%.1f ms a second", total / 20));
+  playBars(600, 2);
+  scenario.stop();
+  scenario.result();
+  const Bytes saved = scenario.plugin->listener().save();
+  NC reopened;
+  t.expect(caught.lastBar < 460 && reopened.listener().load(saved.data(), saved.size()),
+           "a part further on is left out then, and the song can still be saved and opened");
+  total = 0;
+  for (int i = 0; i < 50; ++i)
+    workOnce();
+  t.expect(total / 50 < 0.05, "there is no work at all while the song is stopped",
+           fmt("%.3f ms", total / 50));
 
   scenario.params[NC::kSensitivity] = 80;
   while (workOnce()) {
@@ -969,8 +1215,33 @@ static void testFiveMinutes(Bench& t) {
   scenario.params[NC::kHarmony] = 3;
   while (workOnce()) {
   }
-  t.expect(slowest < 5, "no slice of work holds up the window, even with five minutes waiting",
-           fmt("%.1f ms at worst, %d slices", slowest, slices));
+  t.expect(slowest < 5, "no slice of work holds up the window, even with the longest song",
+           fmt("%.1f ms at worst", slowest));
+}
+
+static void testFastExport(Bench& t) {
+  // Exporting a song plays it as fast as the computer can, and the window side cannot keep up.
+  Playback song;
+  const Audio audio = bars(joined(kUp, kDown), 8);
+  auto& scenario = song.scenario;
+  for (int i = 0; i < 60; ++i) {
+    scenario.host.startBeat = 8 * i;
+    stream(*scenario.plugin, audio, scenario.params, scenario.host);
+    scenario.plugin->work(scenario.params.data());
+  }
+  scenario.stop();
+  const auto& notes = scenario.result().notes;
+  bool right = notes.size() >= 80;
+  for (const auto& note : notes) {
+    const int beat = int(std::floor(note.start));
+    right = right && note.pitch == joined(kUp, kDown)[beat % 8];
+    right = right && std::abs(note.start - beat - 0.25) < 0.06;
+  }
+  t.expect(right, "a fast export catches what it can, and all of it is right",
+           fmt("%d of 480 notes", int(notes.size())));
+  for (int i = 0; i < 60; ++i)
+    song.play(8 * i, audio);
+  t.expect(song.stop().size() == 480, "and playing the song fills in the rest");
 }
 
 // ---- Saving inside the song ----
@@ -1050,7 +1321,7 @@ static void testLoadingEarly(Bench& t) {
   const Bytes saved = savedTune(player, eightNotes());
   NC plugin;
   const bool loaded = plugin.listener().load(saved.data(), saved.size());
-  auto params = with({{NC::kCatch, 0}, {NC::kPreview, 1}});
+  auto params = with({{NC::kHold, 1}, {NC::kPreview, 1}});
   plugin.finish(params.data());
   plugin.reset(kRate, 256);
   Run host;
@@ -1061,37 +1332,38 @@ static void testLoadingEarly(Bench& t) {
            fmt("peak %.1f dB", toDb(level)));
 }
 
-static void testKeepingLoadedNotes(Bench& t) {
-  const std::vector<int> other = {72, 71, 69, 67};
-  const Bytes saved = savedTune(playerAtBar9(), eightNotes());
-  Scenario scenario;  // Catch is on, as it was when the song was saved
-  scenario.plugin->listener().load(saved.data(), saved.size());
-  scenario.hear(bars(other, 4));
-  scenario.stop();
-  scenario.host.startBeat = 16;
-  scenario.hear(bars(other, 4));
-  const std::string message = scenario.plugin->listener().message();
-  const bool kept = pitchesOf(scenario.result()) == kEight && !scenario.plugin->isRecording();
-  t.expect(kept, "with Catch left on, opening a song and playing keeps its notes", message);
+static void testLoadedNotes(Bench& t) {
+  Playback before;
+  before.play(16, bars(joined(kUp, kDown), 8));
+  before.stop();
+  const Bytes saved = before.scenario.plugin->listener().save();
 
-  scenario.stop();
-  scenario.set(NC::kCatch, 0);
-  scenario.set(NC::kCatch, 1);
-  scenario.host.startBeat = 8;
-  t.expect(pitchesOf(scenario.hear(bars(other, 4))) == other,
-           "switching Catch off and on starts a new take");
+  Playback reopened;
+  auto& listener = reopened.scenario.plugin->listener();
+  listener.load(saved.data(), saved.size());
+  reopened.play(16, bars(joined(kUp, kDown), 8));
+  t.expect(reopened.stop() == joined(kUp, kDown),
+           "opening a song and playing it gives the same notes", reopened.message());
+  listener.load(saved.data(), saved.size());
+  reopened.play(20, bars(kHigh, 4));
+  t.expect(reopened.stop() == joined(kUp, kHigh),
+           "playing one bar of a song that was opened refreshes only that bar");
+  listener.load(saved.data(), saved.size());
+  reopened.play(21, bars(kHigh, 1.5));
+  reopened.stop();
+  reopened.play(16, silence(2, 4, kRate));
+  t.expect(reopened.stop() == joined(kUp, kDown), "less than a bar, or silence, changes nothing");
 
-  Scenario empty;
+  Playback empty;
   const Bytes nothing = NC().listener().save();
-  const bool loaded = empty.plugin->listener().load(nothing.data(), nothing.size());
-  t.expect(loaded && pitchesOf(empty.hear(bars(other, 4))) == other,
+  const bool loaded = empty.scenario.plugin->listener().load(nothing.data(), nothing.size());
+  t.expect(loaded && empty.play(0, bars(kUp, 4)) == kUp,
            "a song saved with no notes catches straight away");
 }
 
-// Builds saves by hand, from the layout in listener.h.
+// Builds saves by hand, from the layout in saving.h.
 struct HandMadeSave {
-  double secondsPerFrame = 0.01;
-  std::vector<catcher::Stretch> stretches = {{0, 0, 120}};
+  std::vector<catcher::Place> places = {{0, 0, 120, 0.02}};
   int frames = 100;
 
   static void add(Bytes& bytes, const void* data, size_t size) {
@@ -1105,14 +1377,13 @@ struct HandMadeSave {
   }
 
   Bytes bytes() const {
-    Bytes result = {'N', 't', 'C', '1', 1};
-    addDecimal(result, secondsPerFrame);
-    addDecimal(result, 0);
-    addCount(result, stretches.size());
-    for (const catcher::Stretch& stretch : stretches) {
-      addDecimal(result, stretch.second);
-      addDecimal(result, stretch.beat);
-      addDecimal(result, stretch.bpm);
+    Bytes result = {'N', 't', 'C', '2'};
+    addCount(result, places.size());
+    for (const catcher::Place& place : places) {
+      addCount(result, size_t(place.frame));
+      addDecimal(result, place.beat);
+      addDecimal(result, place.bpm);
+      addDecimal(result, place.beatsPerFrame);
     }
     addCount(result, size_t(frames));
     // One long A, loud and clear.
@@ -1126,28 +1397,35 @@ struct HandMadeSave {
     const Bytes save = bytes();
     return plugin.listener().load(save.data(), save.size());
   }
+  static bool isAccepted(const std::vector<catcher::Place>& places) {
+    HandMadeSave save;
+    save.places = places;
+    return save.isAccepted();
+  }
 };
 
 static void testLoadLimits(Bench& t) {
-  HandMadeSave good;
   HandMadeSave tooLong;
-  tooLong.frames = 31000;
-  HandMadeSave backwards;
-  backwards.stretches = {{0, 0, 120}, {0.5, 1, 90}, {0.4, 1.1, 120}};
-  HandMadeSave leaping;
-  leaping.stretches = {{0, 0, 120}, {0.5, 1e6, 120}};
-  HandMadeSave placeless;
-  placeless.stretches.clear();
-  const bool refused = !tooLong.isAccepted() && !backwards.isAccepted() && !leaping.isAccepted() &&
-                       !placeless.isAccepted();
-  t.expect(good.isAccepted() && refused, "a save no real take could make is refused");
+  tooLong.frames = 91001;
+  const bool good = HandMadeSave::isAccepted({{0, 0, 120, 0.02}, {50, 1.02, 90, 0.015}});
+  const bool refused = !tooLong.isAccepted() && !HandMadeSave::isAccepted({}) &&
+                       !HandMadeSave::isAccepted({{0, 0, 120, 0.02}, {50, 0.5, 120, 0.02}}) &&
+                       !HandMadeSave::isAccepted({{0, 0, 120, 0.02}, {0, 1, 120, 0.02}}) &&
+                       !HandMadeSave::isAccepted({{0, 0, 120, 0.02}, {200, 9, 120, 0.02}}) &&
+                       !HandMadeSave::isAccepted({{0, 0, 120, 0.9}}) &&
+                       !HandMadeSave::isAccepted({{3, 0, 120, 0.02}}) &&
+                       !HandMadeSave::isAccepted({{0, 0, 120, 0.02}, {50, 5e6, 120, 0.02}});
+  // The same gap, hidden in a break that is not silent.
+  const bool alsoRefused =
+      !HandMadeSave::isAccepted({{0, 0, 120, 0.02}, {50, 1, 120, 0}, {62, 5e6, 120, 0.02}});
+  t.expect(good && refused && alsoRefused, "a save no real song could make is refused");
 
-  HandMadeSave racing;  // each step is allowed, but together they are faster than any song
-  racing.stretches.clear();
+  HandMadeSave leaping;  // forward in steps, under one unbroken sound
+  leaping.places.clear();
   for (int i = 0; i < 8; ++i)
-    racing.stretches.push_back({0.1 * i, 9.0 * i, 999});
+    leaping.places.push_back({10 * i, 14 * 0.1665 * i, 999, 0.1665});
   NC plugin;
-  const Bytes save = racing.bytes();
+  const Bytes save = leaping.bytes();
   const bool loaded = plugin.listener().load(save.data(), save.size());
   plugin.finish(with({}).data());
   double longest = 0;
@@ -1191,7 +1469,7 @@ static void testTwoThreads(Bench& t) {
   auto params = with({{NC::kPreview, 1}});
   for (int i = 0; !isDone; ++i) {
     params[NC::kHarmony] = i % 6;
-    params[NC::kCatch] = i % 50 != 0;
+    params[NC::kHold] = i % 50 == 0;
     plugin.work(params.data());
     if (i % 40 == 0) {
       const Bytes saved = plugin.listener().save();
@@ -1203,9 +1481,9 @@ static void testTwoThreads(Bench& t) {
   player.join();
 
   // Whatever the two threads did to each other, the next take is right.
-  params[NC::kCatch] = 0;
+  params[NC::kHold] = 0;
   plugin.finish(params.data());
-  params[NC::kCatch] = 1;
+  plugin.listener().clear();
   params[NC::kHarmony] = 0;
   Run song;
   song.bpm = 120;
@@ -1226,7 +1504,7 @@ static void testPreview(Bench& t) {
   Scenario scenario(player);
   scenario.hear(track);
   scenario.stop();
-  scenario.params[NC::kCatch] = 0;
+  scenario.params[NC::kHold] = 1;
 
   const Audio nothing = silence(2, 5, kRate);
   auto listenTo = [&](const Audio& in) {
@@ -1301,7 +1579,7 @@ static void testPreviewStandingStill(Bench& t) {
     NC plugin;
     plugin.reset(kRate, block);
     plugin.listener().load(saved.data(), saved.size());
-    auto params = with({{NC::kCatch, 0}, {NC::kPreview, 1}, {NC::kPreviewLevel, -12}});
+    auto params = with({{NC::kHold, 1}, {NC::kPreview, 1}, {NC::kPreviewLevel, -12}});
     plugin.finish(params.data());
     Audio out = silence(2, 2, kRate);
     for (size_t at = 0; at + block <= out[0].size(); at += block) {
@@ -1385,15 +1663,22 @@ static void pluginTests(Bench& t) {
   testKeyControls(t);
   testHarmonyAndOctave(t);
   testTimingControls(t);
+  testNothingToPress(t);
+  testPlayingAgain(t);
+  testEdges(t);
+  testOtherBars(t);
   testCycles(t);
-  testJumps(t);
+  testStopping(t);
+  testHolding(t);
+  testClearing(t);
   testTempoChange(t);
   testNoSongPosition(t);
-  testFiveMinutes(t);
+  testLongSongs(t);
+  testFastExport(t);
   testSaving(t);
   testSavingUnheardSound(t);
   testLoadingEarly(t);
-  testKeepingLoadedNotes(t);
+  testLoadedNotes(t);
   testLoadLimits(t);
   testTwoThreads(t);
   testPreview(t);
