@@ -18,8 +18,10 @@ a file opened in the browser.
 | `js/state.js` | What the visitor has chosen: plugin, demo, effect on or off, colours |
 | `js/palettes.js` | The colour schemes |
 | `js/sound/` | Everything that makes sound. `audio-engine.js` has the volume and the ceiling |
-| `js/star/` | The first screen: background, chrome star, its movement and layout |
-| `js/star/shaders/` | The GLSL that draws the background and the star |
+| `js/page-effect.js` | Which plugin the page's drawings go through, and what the sound is doing |
+| `js/star/` | The background, the title and the chrome piece: drawing, movement and layout |
+| `js/star/shaders/` | The GLSL. `through-plugin.js` has what each plugin does to the page |
+| `js/installer-piece.js` | The chosen plugins' chrome pieces, melting together |
 | `js/*.js` | The rest of the page: player, keyboard, controls, library, waveforms, download picker |
 | `pkg.js`, `downloads.js` | Joins the chosen installers into one, and the list of them |
 | `audio/`, `instruments/` | The clips, and the plugins' real sound code |
@@ -89,5 +91,16 @@ An instrument is played on the page instead, so it needs no clips. The notes in 
 3. Add its keyboard to `INSTRUMENT_LAYOUTS` in `js/sound/instrument-layouts.js`. The top of that file
    explains each part.
 
-To give a plugin its own chrome shape, draw it in `js/star/shaders/chrome-star.js` and list the plugin
-in `PLUGIN_SHAPES` in `js/animation.js`. Without one it gets the star.
+## The page goes through the plugin
+
+Each plugin does to the page what it does to sound: hollow when it is off, solid when it is on, and
+moving with the clip that plays. Give a new plugin both of these:
+
+1. Its effect: write it in `js/star/shaders/through-plugin.js` and list it in `PAGE_EFFECTS` in
+   `js/page-effect.js`. Without one the plugin only fills the page with colour.
+2. Its chrome piece: draw it in `js/star/shaders/shapes.js` and list it in `PLUGIN_SHAPES` there.
+   Without one it gets the star.
+
+**Nothing to click or read may move.** Effects only change what is drawn on canvases behind the
+page. `test-visuals.cjs` checks this for every plugin, and that everything is still when the
+visitor's computer asks for reduced motion.

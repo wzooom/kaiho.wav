@@ -1,13 +1,16 @@
-// The moving gradient behind the star, in chunky dithered pixels. Turning the effect on floods it
-// with the bright colours, outwards from the star.
+// The moving gradient behind the whole page, in chunky dithered pixels. Turning the effect on floods
+// it with the bright colours, outwards from the star, and the flooded part goes through the plugin.
 import { COLOR_RAMP } from './color-ramp.js';
+import { DITHER, FLOOD } from './dither.js';
+import { THROUGH_PLUGIN } from './through-plugin.js';
 
 export const BACKGROUND_SHADER = `
 precision highp float;
 
-uniform vec2 uCenter;        // middle of the star, in pixels
-uniform float uRadius;       // size of the star, in pixels
-uniform float uHeight;       // height of the canvas, in pixels
+uniform vec2 uSize;          // the window, in CSS pixels
+uniform float uPixel;        // the size of one drawn pixel, in CSS pixels
+uniform vec2 uCenter;        // middle of the star, in CSS pixels from the top left
+uniform float uRadius;       // size of the star, in CSS pixels
 uniform float uTime;         // seconds
 uniform float uBeat;         // position in the current beat, 0 to 1
 uniform float uBeatStrength; // how bright the ring on each beat is, 0 to 1
@@ -18,19 +21,9 @@ uniform vec3 uBrightColors[4];
 const float COLOR_STEPS = 9.0;
 
 ${COLOR_RAMP}
-
-// The order in which the pixels of a 2 by 2 block light up, 0 to 3.
-float blockOrder(vec2 cell) {
-  return mod(cell.x * 2.0 + cell.y * 3.0 - 4.0 * cell.x * cell.y + 4.0, 4.0);
-}
-
-// A 4 by 4 ordered dither (Bayer matrix), 0 to 1.
-float ditherAt(vec2 pixel) {
-  vec2 cell = mod(floor(pixel), 4.0);
-  float fine = blockOrder(mod(cell, 2.0));
-  float coarse = blockOrder(floor(cell / 2.0));
-  return (fine * 4.0 + coarse + 0.5) / 16.0;
-}
+${DITHER}
+${FLOOD}
+${THROUGH_PLUGIN}
 
 // Large, slow waves of colour, 0 to 1.
 float liquid(vec2 point) {
@@ -52,18 +45,14 @@ float ripples(float fromStar, float angle) {
 }
 
 void main() {
-  vec2 point = (gl_FragCoord.xy - uCenter) / uRadius;
-  float fromStar = length(point); // in star radii
-  float angle = atan(point.y, point.x);
+  vec2 place = vec2(gl_FragCoord.x, uSize.y / uPixel - gl_FragCoord.y) * uPixel;
+  float isFlooded = floodAt((place - uCenter) / uRadius, gl_FragCoord.xy);
+  place = throughPlugin(place, uSize, uCenter, uStrength * isFlooded);
+
+  vec2 point = (place - uCenter) / uRadius * vec2(1.0, -1.0);
+  float shade = liquid(point) + (ripples(length(point), atan(point.y, point.x)) - 0.2) * 0.34;
   float dither = ditherAt(gl_FragCoord.xy);
-
-  float shade = liquid(point) + (ripples(fromStar, angle) - 0.2) * 0.34;
-  // Settle on the first colour at the bottom edge, where the next section begins.
-  shade *= smoothstep(0.0, 0.3, gl_FragCoord.y / uHeight);
   shade = clamp(floor(shade * COLOR_STEPS + dither) / COLOR_STEPS, 0.0, 1.0);
-
-  float floodEdge = fromStar + (dither - 0.5) * 0.7 + 0.16 * sin(angle * 5.0 + uTime);
-  float isFlooded = step(floodEdge, uFlood);
   vec3 color = mix(colorRamp(uPaleColors, shade), colorRamp(uBrightColors, shade), isFlooded);
   gl_FragColor = vec4(color, 1.0);
 }

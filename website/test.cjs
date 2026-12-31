@@ -3,6 +3,7 @@
 // Needs: npm install playwright && npx playwright install chromium
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const { checkPicker } = require('./test-picker.cjs');
+const { checkVisuals } = require('./test-visuals.cjs');
 
 const url = process.argv[2] || 'http://localhost:8080/';
 
@@ -397,12 +398,15 @@ async function checkEveryControlHasACursor(page, where) {
 
 async function main() {
   const browser = await chromium.launch(BROWSER_OPTIONS);
+  // A few at a time, because drawing the page is slow without a graphics card.
+  await Promise.all(SCREENS.map((screen) => checkFits(browser, screen)));
   await Promise.all([
-    ...SCREENS.map((screen) => checkFits(browser, screen)),
     checkComingBackToAnInstrument(browser),
     checkChangingPluginWhileLoading(browser),
     checkChangingPresetWhilePlaying(browser),
     checkMovingTheKeyboard(browser),
+  ]);
+  await Promise.all([
     checkNoLateNote(browser),
     checkKeyWhilePlayLoads(browser),
     checkCursors(browser),
@@ -411,6 +415,7 @@ async function main() {
   // Apart from the rest, because sound breaks up when the computer is too busy.
   await Promise.all([checkSound(browser), checkNotesEnd(browser)]);
   await checkEveryInstrument(browser);
+  await checkVisuals(browser, url, check);
   await browser.close();
   if (failures.length) {
     console.log(failures.length, 'problems');

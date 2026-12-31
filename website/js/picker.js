@@ -1,6 +1,7 @@
 // The "Take what you want" section: choose any plugins and get them in one installer.
 // DOWNLOADS is a global from downloads.js, and joinPkgs from pkg.js.
 import { byId, escapeHtml } from './dom.js';
+import { meltCompletely } from './installer-piece.js';
 
 const MESSAGES = {
   notReady: 'Downloads open once the plugins have been built and tested on a Mac.',
@@ -25,6 +26,8 @@ let addButtons = [];
 let isDownloading = false;
 
 const chosenPlugins = () => DEMOS.filter((_, index) => checkboxes[index].checked);
+/** True or false for each plugin. */
+export const chosenFlags = () => checkboxes.map((checkbox) => checkbox.checked);
 const countText = (count) => (count === 1 ? '1 plugin' : `${count} plugins`);
 
 /** The library must be drawn first, because its "Add to download" buttons work these checkboxes. */
@@ -121,6 +124,7 @@ async function saveInstaller(chosen) {
     const fileName =
       chosen.length === 1 ? `${chosen[0].name} (kaiho.wav).pkg` : 'kaiho.wav plugins.pkg';
     saveFile(await joinPkgs(parts), fileName);
+    meltCompletely();
     return MESSAGES.done;
   } catch (error) {
     console.error(error);

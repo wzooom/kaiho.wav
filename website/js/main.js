@@ -2,6 +2,7 @@ import { startAnimation } from './animation.js';
 import { setUpControls } from './controls.js';
 import { setUpCopyPath } from './copy-path.js';
 import { byId } from './dom.js';
+import { watchInstallerPiece } from './installer-piece.js';
 import { setUpInstrumentControls, showInstrument } from './instrument-controls.js';
 import { setUpKeyboard } from './keyboard.js';
 import { drawLibrary, setUpLibrary } from './library.js';
@@ -30,6 +31,7 @@ setUpCopyPath();
 setUpStarInput();
 setUpMouseTrail();
 watchHeroSize();
+watchInstallerPiece();
 
 whenChoicesAreReady((savedChoices) => {
   restoreChoices(savedChoices);

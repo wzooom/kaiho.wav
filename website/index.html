@@ -23,8 +23,8 @@
     <link rel="stylesheet" href="css/cursor.css" />
   </head>
   <body>
+    <canvas id="rings" aria-hidden="true"></canvas>
     <header class="hero" id="top">
-      <canvas class="layer" id="rings" aria-hidden="true"></canvas>
       <h1 class="word" aria-label="kaiho.wav">
         <span aria-hidden="true">kaiho</span>
         <span aria-hidden="true">.wav</span>
@@ -75,13 +75,11 @@
 
     <main>
       <section class="band" id="library">
-        <div class="lead">
-          <h2>The library</h2>
-          <p>
-            Drag across a waveform to compare. The untouched sound is on the left, and the same
-            sound through the plugin is on the right.
-          </p>
-        </div>
+        <h2>The library</h2>
+        <p class="hint">
+          Drag across a name. Hollow is the untouched sound, and solid is the same sound through the
+          plugin.
+        </p>
         <div id="list"></div>
         <div class="more">
           <p>
@@ -96,99 +94,67 @@
       </section>
 
       <section class="band get" id="get">
-        <div class="lead">
-          <h2>Take what you want</h2>
-          <p>
-            Choose any plugins, or all of them. You get one installer with just the ones you chose,
-            put together in your browser.
+        <div class="choose">
+          <h2>Melt your own</h2>
+          <p class="hint">
+            Tick any plugins, or all of them. They melt into one installer with just the ones you
+            chose, put together in your browser.
           </p>
+          <label class="all" for="every">
+            <input type="checkbox" id="every" autocomplete="off" />
+            Select all
+          </label>
+          <div id="picks"></div>
         </div>
-        <label class="all" for="every">
-          <input type="checkbox" id="every" autocomplete="off" />
-          Select all
-        </label>
-        <div id="picks"></div>
-        <div class="take">
+        <div class="result">
+          <canvas id="melt" aria-hidden="true"></canvas>
           <button id="take" aria-disabled="true">Download</button>
           <p id="told" role="status"></p>
         </div>
       </section>
 
       <section class="band dark" id="install">
-        <div class="lead">
+        <div class="intro">
           <h2>Get it into GarageBand</h2>
           <p>
             These plugins come from outside the App Store, so your Mac asks you to approve the
-            installer first.
+            installer first. Tick each step as you go.
           </p>
         </div>
         <ol>
           <li>
-            <svg viewBox="0 0 200 150" aria-hidden="true">
-              <path d="M30 50h50l12 14h78v62H30z" fill="var(--ink)" />
-              <path
-                d="M100 14v50M82 48l18 18 18-18"
-                fill="none"
-                stroke="var(--v0)"
-                stroke-width="10"
-              />
-            </svg>
-            <h3>Open the installer</h3>
+            <h3>
+              <label><input type="checkbox" autocomplete="off" />Open the installer</label>
+            </h3>
             <p>
               Find it in your Downloads folder and open it. If your Mac says it can't check the
               file, click Done.
             </p>
           </li>
           <li>
-            <svg viewBox="0 0 200 150" aria-hidden="true">
-              <path d="M20 26h160v98H20z" fill="none" stroke="var(--ink)" stroke-width="6" />
-              <path d="M20 26h160v20H20z" fill="var(--ink)" />
-              <path d="M36 62h84v8H36zM36 78h110v8H36z" fill="var(--g2)" />
-              <path d="M108 98h60v18h-60z" fill="var(--v0)" />
-              <path
-                d="M146 104l0 30 8-7 6 13 7-3-6-13 11-1z"
-                fill="var(--ink)"
-                stroke="#fff"
-                stroke-width="2"
-              />
-            </svg>
-            <h3>Allow it</h3>
+            <h3>
+              <label><input type="checkbox" autocomplete="off" />Allow it</label>
+            </h3>
             <p>
               Go to System Settings, Privacy &amp; Security, scroll to Security and click Open
               Anyway. The button stays for about an hour. Then follow the installer.
             </p>
           </li>
           <li>
-            <svg viewBox="0 0 200 150" aria-hidden="true">
-              <path
-                d="M24 40h152v26H24zM24 76h152v26H24z"
-                fill="none"
-                stroke="var(--ink)"
-                stroke-width="6"
-              />
-              <path d="M32 48h94v10H32z" fill="var(--ink)" />
-              <path d="M32 84h60v10H32z" fill="var(--v0)" />
-              <path d="M100 14v14M100 114v14" stroke="var(--g2)" stroke-width="6" />
-            </svg>
-            <h3>Load it</h3>
+            <h3>
+              <label><input type="checkbox" autocomplete="off" />Load it on a track</label>
+            </h3>
             <p>
               Select a track and open Smart Controls. Under Plug-ins, click an empty slot and pick
               the plugin from the Audio Units submenu. Easy Chords, Beat Keys, Vowel Chops and
               Sample Keys make their own sound, so they go in the Instrument slot.
             </p>
           </li>
-          <li>
-            <svg viewBox="0 0 200 150" aria-hidden="true">
-              <path d="M44 56h112v42H44z" fill="var(--v0)" stroke="var(--ink)" stroke-width="6" />
-              <path d="M112 62h38v30h-38z" fill="var(--ink)" />
-            </svg>
-            <h3>Can't see it?</h3>
-            <p>
-              In GarageBand, open Settings, then Audio/MIDI, and check that Enable Audio Units is
-              ticked. Then quit GarageBand and open it again.
-            </p>
-          </li>
         </ol>
+        <p class="stuck">
+          <b>Can't see it?</b> In GarageBand, open Settings, then Audio/MIDI, and check that Enable
+          Audio Units is ticked. Then quit GarageBand and open it again.
+        </p>
         <div class="path">
           <code id="path">~/Library/Audio/Plug-Ins/Components</code>
           <button id="copy">Copy path</button>
@@ -200,9 +166,8 @@
       </section>
 
       <section class="band why">
-        <h2>No paywall. No trial. No account.</h2>
+        <h2>Kaihō means liberation</h2>
         <div>
-          <p>Kaihō, written 解放, is Japanese for liberation. That's the idea here.</p>
           <p>
             A lot of people start making music in GarageBand because it's the one that's already
             there. Then they hit something it can't do, and the fix is a plugin they have to pay

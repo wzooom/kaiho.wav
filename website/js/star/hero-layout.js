@@ -1,7 +1,7 @@
 // Fits the title and the star into the room above the player.
 import { byId } from '../dom.js';
-import { drawLibraryWaveforms } from '../waveforms.js';
-import { resizeStarCanvases } from './star-renderer.js';
+import { redrawLibraryFaces } from '../waveforms.js';
+import { resizeBackground, resizeTitle } from './star-renderer.js';
 
 const NARROW_SCREEN = 640;
 const GAP_ABOVE_PLAYER = 20;
@@ -21,8 +21,21 @@ export const heroLayout = {
   starX: 0,
   starY: 0,
   starRadius: 1,
+  /** The line of text over the player. The title never covers it. */
+  text: { left: 0, top: 0, right: 0, bottom: 0 },
   isVisible: true,
 };
+
+/** Set by layOutHero until the canvases have their new sizes. */
+let hasNewSize = false;
+
+/** Changing the size of a canvas empties it, so call this right before drawing. */
+export function resizeCanvases() {
+  if (!hasNewSize) return;
+  hasNewSize = false;
+  resizeBackground();
+  resizeTitle(heroLayout.width, heroLayout.height);
+}
 
 export function layOutHero() {
   const width = hero.clientWidth;
@@ -41,8 +54,15 @@ export function layOutHero() {
   heroLayout.starX = width * (isNarrow ? 0.52 : 0.5);
   heroLayout.starY = top + starRoom / 2;
   heroLayout.starRadius = Math.min(width * (isNarrow ? 0.42 : 0.36), starRoom * 0.46);
-  resizeStarCanvases(width, height);
-  drawLibraryWaveforms();
+  const { offsetLeft: left, offsetTop: textTop } = introduction;
+  heroLayout.text = {
+    left,
+    top: textTop,
+    right: left + introduction.offsetWidth,
+    bottom: textTop + introduction.offsetHeight,
+  };
+  hasNewSize = true;
+  redrawLibraryFaces();
 }
 
 /** The title shrinks before it can reach the line of text under it. */
@@ -57,6 +77,7 @@ export function watchHeroSize() {
   const sizes = new ResizeObserver(layOutHero);
   sizes.observe(hero);
   sizes.observe(player);
+  addEventListener('resize', layOutHero);
   new IntersectionObserver(([entry]) => {
     heroLayout.isVisible = entry.isIntersecting;
   }).observe(hero);

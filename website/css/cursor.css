@@ -18,6 +18,8 @@ select,
 /* The star would cover the mark that shows what is chosen. */
 .get .all,
 .get input,
+#install label,
+#install input,
 #picks label,
 #demos label,
 #demos input {
@@ -33,13 +35,13 @@ select,
 }
 
 input[type='range'],
-.wave input {
+.face input {
   cursor: var(--cursor-slide, ew-resize);
 }
 
 button:disabled,
 button[aria-disabled='true'],
 #fx:disabled,
-.take button[aria-disabled='true'] {
+.result button[aria-disabled='true'] {
   cursor: var(--cursor-arrow, default);
 }

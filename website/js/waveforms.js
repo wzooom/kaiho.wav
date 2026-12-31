@@ -1,6 +1,7 @@
 // The drawings of loudness, all from the real peaks of the clips.
 import { loudestPeak, loudnessAt } from './demo-info.js';
 import { byId, prepareCanvas } from './dom.js';
+import { drawLibraryName } from './library-names.js';
 import { clamp } from './math.js';
 import { currentDemo, currentPalette, isEffectHeard } from './state.js';
 
@@ -11,19 +12,53 @@ const SCOPE_BAR_SPACING = 4;
 const ORIGINAL_CLIP_COLOR = '#dcdce0';
 const EFFECT_OFF_COLOR = '#b9b9c6';
 
-export function drawLibraryWaveforms() {
-  document.querySelectorAll('.wave').forEach((wave, index) => {
-    drawLibraryWaveform(wave, DEMOS[index].demos[0]);
+/** The entries of the library that have to be drawn again once they are in view. */
+const outdatedFaces = new Set();
+const visibleFaces = new Set();
+
+export function watchLibraryFaces() {
+  const visibility = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) visibleFaces.add(target);
+      else visibleFaces.delete(target);
+    }
   });
+  for (const face of document.querySelectorAll('.face')) visibility.observe(face);
 }
 
-/** Outlined bars are the sound without the effect, up to the slider. Solid bars are with it. */
-function drawLibraryWaveform(wave, demo) {
-  const canvas = wave.querySelector('canvas');
-  const slider = wave.querySelector('input');
+/** Call this when the colours or the sizes change. */
+export function redrawLibraryFaces() {
+  for (const face of document.querySelectorAll('.face')) outdatedFaces.add(face);
+}
+
+export function drawOutdatedFaces() {
+  for (const face of visibleFaces) {
+    if (outdatedFaces.delete(face)) drawLibraryFace(face);
+  }
+}
+
+/** One slider works both: hollow before it, without the effect, and solid after it, with. */
+export function drawLibraryFace(face) {
+  const index = [...document.querySelectorAll('.face')].indexOf(face);
+  const { name, demos } = DEMOS[index];
+  const slider = face.querySelector('input');
+  if (slider && !slider.dataset.moved) slider.value = middleOfName(face);
+  const split = slider ? slider.value / 100 : null;
+  drawLibraryName(face.querySelector('.name'), name, split ?? 0);
+  drawLibraryWaveform(face.querySelector('.bars'), demos[0], split);
+}
+
+/** The slider starts there, so that every name is half hollow and half solid. */
+function middleOfName(face) {
+  const range = document.createRange();
+  range.selectNodeContents(face.querySelector('h3'));
+  return (range.getBoundingClientRect().width / face.clientWidth) * 50;
+}
+
+function drawLibraryWaveform(canvas, demo, position) {
   const context = prepareCanvas(canvas);
   const { clientWidth: width, clientHeight: height } = canvas;
-  const split = slider ? (slider.value / 100) * width : -1;
+  const split = position === null ? -1 : position * width;
   const barCount = Math.floor(width / LIBRARY_BAR_SPACING);
   const tallestBar = height - LABEL_HEIGHT - 6;
   const middle = (height + LABEL_HEIGHT) / 2;
@@ -40,7 +75,7 @@ function drawLibraryWaveform(wave, demo) {
     if (withEffect) context.fillRect(x, top, 5, barHeight);
     else context.strokeRect(x + 0.75, top, 3.5, barHeight);
   }
-  if (slider) drawSplit(context, split, width, height);
+  if (position !== null) drawSplit(context, split, width, height);
 }
 
 /** A line with a diamond handle, where the visitor has dragged the slider. */

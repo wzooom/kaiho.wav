@@ -4,7 +4,7 @@ import { creditMarkup } from './credits.js';
 import { byId, escapeHtml } from './dom.js';
 import { stopPlaying } from './sound/player.js';
 import { isInstrument, state } from './state.js';
-import { drawLibraryWaveforms } from './waveforms.js';
+import { drawLibraryFace, watchLibraryFaces } from './waveforms.js';
 
 const RELEASES = [{ version: '0.1.0', notes: 'First version. Still to be tried in GarageBand.' }];
 
@@ -27,13 +27,12 @@ function pluginMarkup(plugin, index) {
   ].join('');
   return `
     <article class="plug">
-      <div>
+      ${faceMarkup(plugin, index)}
+      <div class="words">
         <p class="state">Version ${version}, not out yet</p>
-        <h3>${name}</h3>
         <p>${escapeHtml(plugin.description)}</p>
         ${buttons}
       </div>
-      ${waveformMarkup(plugin, index)}
       <div class="presets"><b>Presets</b>${presetButtons(plugin, index)}</div>
       <details>
         <summary>What's new in ${version}</summary>
@@ -43,23 +42,20 @@ function pluginMarkup(plugin, index) {
 }
 
 /** An effect can be compared without and with it. An instrument has only its own sound to show. */
-function waveformMarkup(plugin, index) {
+function faceMarkup(plugin, index) {
   const name = escapeHtml(plugin.name);
   const demo = plugin.demos[0];
-  if (!demo.off) {
-    return `
-      <div class="wave">
-        <canvas role="img" aria-label="${name} waveform"></canvas>
-        <span>${escapeHtml(demo.title)}, played through ${name}</span>
-      </div>`;
-  }
-  return `
-    <div class="wave">
-      <canvas></canvas>
-      <input type="range" id="cmp${index}" min="0" max="100" value="50"
+  const labels = demo.off
+    ? `<input type="range" id="cmp${index}" min="0" max="100" step="any" value="50"
         aria-label="${name}: compare without and with the effect">
       <span>Without</span>
-      <span>With ${name}</span>
+      <span>With ${name}</span>`
+    : `<span>${escapeHtml(demo.title)}, played through ${name}</span>`;
+  return `
+    <div class="face">
+      <div class="name"><h3>${name}</h3><canvas aria-hidden="true"></canvas></div>
+      <canvas class="bars" role="img" aria-label="${name} waveform"></canvas>
+      ${labels}
     </div>`;
 }
 
@@ -92,9 +88,13 @@ function tryPlugin({ try: plugin, d: demo }) {
 }
 
 export function setUpLibrary() {
+  watchLibraryFaces();
   byId('list').addEventListener('click', (event) => {
     const button = event.target.closest('[data-try]');
     if (button) tryPlugin(button.dataset);
   });
-  byId('list').addEventListener('input', drawLibraryWaveforms);
+  byId('list').addEventListener('input', (event) => {
+    event.target.dataset.moved = 'yes';
+    drawLibraryFace(event.target.closest('.face'));
+  });
 }
