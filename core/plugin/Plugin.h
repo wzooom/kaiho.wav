@@ -3,6 +3,7 @@
 #include "IPlug_include_in_plug_hdr.h"
 #include "IControls.h"
 #include "dsp.h"
+#include "event_queue.h"
 #include "guard.h"
 #include <atomic>
 #include <mutex>
@@ -38,10 +39,7 @@ public:
 #endif
 
 private:
-  static constexpr int kMaxEvents = 1024;
-
   void addParam(int index);
-  void addEvent(const gs::NoteEvent& event);
   bool matchesPreset(int preset) const;
   void readParams(double* values) const;
 
@@ -54,8 +52,7 @@ private:
   PluginDSP mDSP;
 #endif
   gs::EarGuard mGuard;
-  gs::NoteEvent mEvents[kMaxEvents];  // for the next block, in time order
-  int mNumEvents = 0;
+  gs::EventQueue mEvents;  // for the next block
   double mSampleRate = 0;  // 0 until OnReset
   int mMaxBlock = 0;
   std::atomic<float> mPlayhead{-1.f};  // written by the audio thread, read by the window
