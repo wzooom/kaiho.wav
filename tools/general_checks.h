@@ -109,6 +109,16 @@ inline void checkTables(Bench& bench) {
   bench.expect(ok, "every knob and preset is in range and has help text", culprit);
 }
 
+// Every other check trusts these measurements, so a broken sample must never slip past them.
+inline void checkMeasurements(Bench& bench) {
+  Audio broken = silence(2, 1, kRate);
+  broken[1][30000] = NAN;
+  const bool isNoticed = !std::isfinite(peak(broken)) && !std::isfinite(rms(broken)) &&
+                         !std::isfinite(biggestStep(broken)) &&
+                         !std::isfinite(loudestWindow(broken, 8820, 4410));
+  bench.expect(isNoticed, "the checks notice a single broken sample");
+}
+
 inline void checkRatesAndBufferSizes(Bench& bench, RandomSettings& random) {
   double loudest = 0;
   bool allFinite = true;
@@ -255,6 +265,7 @@ inline void checkNoAllocations(Bench& bench) {
 
 inline void generalChecks(Bench& bench, RandomSettings& random) {
   checkTables(bench);
+  checkMeasurements(bench);
   checkRatesAndBufferSizes(bench, random);
   checkKnobsThrownAround(bench, random);
   checkTailAndReset(bench);

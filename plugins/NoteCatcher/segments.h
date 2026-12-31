@@ -39,6 +39,7 @@ public:
 
   void restart() { *this = Segmenter{}; }
 
+  // Every stretch of one pitch. It still needs tidy().
   Reading reading(const std::vector<Frame>& frames) const {
     Reading reading;
     reading.clear = clearShare(frames);
@@ -51,9 +52,13 @@ public:
         ++f;
       addNote(reading.segments, frames, path[from], from, f + 1);
     }
+    return reading;
+  }
+
+  // The second half of reading(), so that neither of them takes long.
+  void tidy(Reading& reading, const std::vector<Frame>& frames) const {
     absorbSlides(reading.segments, frames);
     sharpenEdges(reading.segments, frames);
-    return reading;
   }
 
   double tuning() const { return mTuning; }

@@ -53,7 +53,7 @@ void PLUG_CLASS_NAME::OnReset() {
   mMaxBlock = std::max(1, GetBlockSize());
   mDSP.reset(mSampleRate, mMaxBlock);
   mGuard.reset(mSampleRate);
-  mNumEvents = 0;
+  mEvents.clear();
   mPlayhead = -1.f;
 }
 
@@ -82,20 +82,7 @@ void PLUG_CLASS_NAME::ProcessMidiMsg(const IMidiMsg& msg) {
     default:
       return;
   }
-  addEvent(event);
-}
-
-// Hosts may send events out of order, and the sound code needs them sorted by time.
-void PLUG_CLASS_NAME::addEvent(const gs::NoteEvent& event) {
-  if (mNumEvents >= kMaxEvents)
-    return;
-  int place = mNumEvents;
-  while (place > 0 && mEvents[place - 1].offset > event.offset) {
-    mEvents[place] = mEvents[place - 1];
-    --place;
-  }
-  mEvents[place] = event;
-  ++mNumEvents;
+  mEvents.add(event);
 }
 
 void PLUG_CLASS_NAME::ProcessBlock(iplug::sample** inputs, iplug::sample** outputs, int nFrames) {
@@ -110,9 +97,7 @@ void PLUG_CLASS_NAME::ProcessBlock(iplug::sample** inputs, iplug::sample** outpu
 
   double params[kNumParams];
   readParams(params);
-  for (int i = 0; i < mNumEvents; ++i) {
-    mEvents[i].offset = std::clamp(mEvents[i].offset, 0, nFrames - 1);
-  }
+  mEvents.keepWithin(nFrames);
 
   gs::Block block{};
   block.out = outputs;
@@ -120,8 +105,8 @@ void PLUG_CLASS_NAME::ProcessBlock(iplug::sample** inputs, iplug::sample** outpu
   block.frames = nFrames;
   block.params = params;
   block.transport = {GetTempo(), GetPPQPos(), GetTransportIsRunning()};
-  block.events = mEvents;
-  block.nEvents = mNumEvents;
+  block.events = mEvents.data();
+  block.nEvents = mEvents.size();
 
   const gs::sample* in[2] = {};
   if (!PluginDSP::kInstrument) {
@@ -134,7 +119,7 @@ void PLUG_CLASS_NAME::ProcessBlock(iplug::sample** inputs, iplug::sample** outpu
   }
 
   mDSP.process(block);
-  mNumEvents = 0;
+  mEvents.clear();
   if (!mGuard.process(nullptr, outputs, channels, nFrames))
     mDSP.reset(mSampleRate, mMaxBlock);
   mPlayhead.store(float(mDSP.playhead()), std::memory_order_relaxed);
@@ -233,6 +218,11 @@ int PLUG_CLASS_NAME::UnserializeState(const IByteChunk& chunk, int startPos) {
     return notesPos;
   finishListening();
   return endPos;
+}
+
+void PLUG_CLASS_NAME::clearNotes() {
+  const NotesLock lock(mNotesMutex);
+  mDSP.listener().clear();
 }
 
 bool PLUG_CLASS_NAME::writeMidiFile(const std::string& path) {

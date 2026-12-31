@@ -215,14 +215,14 @@ Audio playDemo(D& plugin, const Audio& in, const std::vector<double>& params, co
   return stream(plugin, in, params, song);
 }
 
-// Note Catcher leaves the sound alone, so it hears the clip once and then plays along with it.
+// Note Catcher leaves the sound alone, so it hears the clip once, and then holds the notes and
+// plays along with them.
 template <class D>
 auto playDemo(D& plugin, const Audio& in, std::vector<double> params, const Run& song,
               int) -> decltype(plugin.finish(params.data()), Audio()) {
-  params[D::kCatch] = 1;
   stream(plugin, in, params, song);
   plugin.finish(params.data());
-  params[D::kCatch] = 0;
+  params[D::kHold] = 1;
   params[D::kPreview] = 1;
   params[D::kPreviewLevel] = D::kParams[D::kPreviewLevel].max;
   return stream(plugin, in, params, song);

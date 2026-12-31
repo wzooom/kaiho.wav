@@ -1,8 +1,5 @@
-// The part of Note Catcher that runs while sound is playing. It keeps a small copy of the sound,
-// with the song position of every stretch, for the listener to work through later.
-//
-// There are two reels, so that the last full pass of a cycle is safe while the next one is
-// recorded. The sound side only ever writes to the reel that is not being shown.
+// The part of Note Catcher that runs while sound is playing. It keeps a small copy of the last
+// minute or so, with its place in the song, until the window side has worked through it.
 #pragma once
 #include "tempo.h"
 #include <atomic>
@@ -10,166 +7,80 @@
 
 namespace catcher {
 
-constexpr double kLongestTake = 300;  // seconds
-
-// From one sample of a reel onwards, the song is at this place and moves at this tempo.
-struct Stretch {
-  double second = 0;
+// Something that happened at one sample of the tape.
+struct Mark {
+  enum Kind {
+    Begin,  // playback started here
+    Move,   // the song is at a new place or tempo
+    End,    // playback stopped or jumped away, and the sound of this run stops here
+  };
+  Kind kind = Begin;
+  long long sample = 0;
   double beat = 0;
   double bpm = 120;
+  double rate = 11025;
+  // For an end where a cycle has just played its whole length.
+  bool isCycle = false;
 };
 
-// Written by the sound side and read by the window side at any moment, without locks. A reel can
-// be recorded over while it is being read: the reader checks the generation afterwards, and
-// throws away what it read if that has changed.
-class Reel {
+// Goes from the sound side to the window side without locks. Each side only moves its own end, and
+// the sound side never writes over anything the window side has not finished with.
+template <class T, int kSize>
+class Pipe {
 public:
-  static constexpr int kCapacity = 4200000;  // five minutes at the highest rate used
-  static constexpr int kMaxStretches = 4096;
-
-  // The big blocks are left untouched on purpose. The system only finds real memory for the
-  // parts that get written, so a reel that is never used costs next to nothing.
-  void allocate() {
-    if (mSound)
-      return;
-    mSound.reset(new std::atomic<std::int16_t>[kCapacity]);
-    mStretches.reset(new SharedStretch[kMaxStretches]);
-  }
+  // The memory is left untouched on purpose: the system only finds real memory for what is used.
+  Pipe() : mItems(new T[kSize]) {}
 
   // ---- Sound side ----
 
-  void begin(double rate, bool isPlaced) {
-    mGeneration.fetch_add(1, std::memory_order_relaxed);
-    std::atomic_thread_fence(std::memory_order_release);
-    mLength = 0;
-    mStretchCount = 0;
-    mLimit = int(std::min(double(kCapacity), kLongestTake * rate));
-    mRate.store(rate, std::memory_order_relaxed);
-    mIsPlaced.store(isPlaced, std::memory_order_relaxed);
-    mIsFull.store(false, std::memory_order_relaxed);
-    mIsClosed.store(false, std::memory_order_relaxed);
-    mSharedStretchCount.store(0, std::memory_order_release);
-    mSharedLength.store(0, std::memory_order_release);
-  }
-
-  void addStretch(double beat, double bpm) {
-    if (mStretchCount >= kMaxStretches)
-      return;
-    SharedStretch& stretch = mStretches[mStretchCount++];
-    mLastStretch = {seconds(), beat, bpm};
-    stretch.second.store(mLastStretch.second, std::memory_order_relaxed);
-    stretch.beat.store(beat, std::memory_order_relaxed);
-    stretch.bpm.store(bpm, std::memory_order_relaxed);
-    mSharedStretchCount.store(mStretchCount, std::memory_order_release);
-  }
-
-  void push(double x) {
-    if (mLength >= mLimit)
-      return;
-    const double scaled = std::clamp(x * kScale, -32767.0, 32767.0);
-    mSound[mLength++].store(std::int16_t(std::lround(scaled)), std::memory_order_relaxed);
-  }
-
-  void publish() {
-    mSharedLength.store(mLength, std::memory_order_release);
-    if (mLength < mLimit)
-      return;
-    mIsFull.store(true, std::memory_order_relaxed);
-    mIsClosed.store(true, std::memory_order_release);
-  }
-
-  // Whoever sees that a reel is closed must also see all of its sound, so the order matters.
-  void close() {
-    publish();
-    mIsClosed.store(true, std::memory_order_release);
-  }
-
-  void losePlace() { mIsPlaced.store(false, std::memory_order_relaxed); }
-
-  double beatNow() const {
-    return mLastStretch.beat + (seconds() - mLastStretch.second) * mLastStretch.bpm / 60;
-  }
-
-  double tempoNow() const { return mLastStretch.bpm; }
+  int room() const { return kSize - int(mAdded - mReleased.load(std::memory_order_acquire)); }
+  void add(const T& item) { mItems[mAdded++ % kSize] = item; }
+  void share() { mShared.store(mAdded, std::memory_order_release); }
+  long long added() const { return mAdded; }
 
   // ---- Window side ----
 
-  std::uint32_t generation() const { return mGeneration.load(std::memory_order_acquire); }
-  int length() const { return mSharedLength.load(std::memory_order_acquire); }
-  double rate() const { return mRate.load(std::memory_order_relaxed); }
-  bool isPlaced() const { return mIsPlaced.load(std::memory_order_relaxed); }
-  bool isFull() const { return mIsFull.load(std::memory_order_relaxed); }
-  bool isClosed() const { return mIsClosed.load(std::memory_order_acquire); }
-  int stretchCount() const { return mSharedStretchCount.load(std::memory_order_acquire); }
-
-  Stretch stretch(int i) const {
-    const SharedStretch& from = mStretches[i];
-    Stretch copy;
-    copy.second = from.second.load(std::memory_order_relaxed);
-    copy.beat = from.beat.load(std::memory_order_relaxed);
-    copy.bpm = from.bpm.load(std::memory_order_relaxed);
-    return copy;
-  }
-
-  void copySound(int from, int count, double* to) const {
-    for (int i = 0; i < count; ++i) {
-      to[i] = mSound[from + i].load(std::memory_order_relaxed) / kScale;
-    }
-  }
-
-  // True if nothing read since this generation can have been recorded over.
-  bool isStill(std::uint32_t generation) const {
-    std::atomic_thread_fence(std::memory_order_acquire);
-    return mGeneration.load(std::memory_order_relaxed) == generation;
-  }
+  long long shared() const { return mShared.load(std::memory_order_acquire); }
+  const T& at(long long index) const { return mItems[index % kSize]; }
+  // Everything before this one may be written over.
+  void release(long long index) { mReleased.store(index, std::memory_order_release); }
 
 private:
-  static constexpr double kScale = 8191;  // leaves room for sound up to four times full scale
-
-  struct SharedStretch {
-    std::atomic<double> second, beat, bpm;
-  };
-
-  double seconds() const { return mLength / mRate.load(std::memory_order_relaxed); }
-
-  std::unique_ptr<std::atomic<std::int16_t>[]> mSound;
-  std::unique_ptr<SharedStretch[]> mStretches;
-  std::atomic<std::uint32_t> mGeneration{0};
-  std::atomic<int> mSharedLength{0}, mSharedStretchCount{0};
-  std::atomic<double> mRate{11025};
-  std::atomic<bool> mIsPlaced{false}, mIsFull{false}, mIsClosed{false};
-
-  // Only the sound side uses these.
-  int mLength = 0, mStretchCount = 0, mLimit = 0;
-  Stretch mLastStretch;
+  std::unique_ptr<T[]> mItems;
+  long long mAdded = 0;
+  std::atomic<long long> mShared{0}, mReleased{0};
 };
 
 class Tape {
 public:
+  static constexpr int kSamples = 1 << 20;  // about 90 seconds, in 2 MB
+  static constexpr int kMarks = 1 << 10;
+
+  // ---- Sound side ----
+
+  // Hosts reset plugins whenever they like, even as playback stops, so what is waiting is kept.
   void setRate(double sampleRate) {
-    for (Reel& reel : mReels)
-      reel.allocate();
     mFilter = {};
     if (sampleRate == mSampleRate)
       return;
-    // Hosts reset plugins whenever they like, even as playback stops, so takes are kept.
-    closeRun();
+    endRun();
     mSampleRate = sampleRate;
     mKeepEvery = std::max(1, int(sampleRate / 11000));
     mRate = sampleRate / mKeepEvery;
   }
 
-  // Real time. Copies the sound, and works out where takes begin and end.
-  void record(const gs::Block& block, bool isCatching) {
-    if (!isCatching || isHeld()) {
-      closeRun();
+  // Real time. Copies the sound while the song plays, and does nothing else.
+  void record(const gs::Block& block, bool isHolding) {
+    if (!block.transport.playing)
+      mIsStuck = false;
+    if (isHolding || !block.transport.playing) {
+      endRun();
       return;
     }
     const Place place = follow(block);
-    if (!mRunIsOpen)
+    if (!mIsRunning)
       return;
     stampPlace(place);
-
     if (mFilter.isOutOfDate(mSampleRate))
       mFilter.tune(mSampleRate);
     for (int i = 0; i < block.frames; ++i) {
@@ -180,26 +91,41 @@ public:
       if (++mSinceKept < mKeepEvery)
         continue;
       mSinceKept = 0;
-      keep(y, place, i);
+      mSound.add(std::int16_t(std::lround(std::clamp(y * kScale, -32767.0, 32767.0))));
     }
     mFilter.dropTraces();
-    finishBlock(place, block.frames);
+    mSound.share();
+    mExpectedBeat = place.beat + block.frames * place.beatsPerSample;
+    mLastBpm = place.bpm;
+    mLastSeconds = block.frames / mSampleRate;
   }
 
-  // Stops new takes from being recorded until it is released. Main thread only.
-  void hold(bool isHeld) { mIsHeld.store(isHeld, std::memory_order_relaxed); }
-  bool isHeld() const { return mIsHeld.load(std::memory_order_relaxed); }
+  // ---- Window side ----
 
-  // How much of the longest take is used, or below 0 when nothing is being recorded.
-  double fill() const { return mFill.load(std::memory_order_relaxed); }
-  bool isRecording() const { return fill() >= 0; }
+  bool isRecording() const { return mIsRecording.load(std::memory_order_relaxed); }
 
-  // The reel to listen to, or -1 before the first take.
-  int shown() const { return mShown.load(std::memory_order_acquire); }
-  const Reel& reel(int i) const { return mReels[i]; }
+  // The host says the song is playing, but not where it is.
+  bool hasNoPosition() const { return mHasNoPosition.load(std::memory_order_relaxed); }
+
+  // How many samples there are. Read this before the marks, which then cover all of them.
+  long long length() const { return mSound.shared(); }
+
+  void copySound(long long from, int count, double* to) const {
+    for (int i = 0; i < count; ++i)
+      to[i] = mSound.at(from + i) / kScale;
+  }
+
+  void takeMarks(std::vector<Mark>& marks) {
+    const long long shared = mMarks.shared();
+    for (; mMarksTaken < shared; ++mMarksTaken)
+      marks.push_back(mMarks.at(mMarksTaken));
+    mMarks.release(mMarksTaken);
+  }
+
+  void release(long long sample) { mSound.release(sample); }
 
 private:
-  static constexpr double kAudible = 0.001;     // -60 dB: a take starts at its first sound
+  static constexpr double kScale = 8191;        // leaves room for sound up to four times full scale
   static constexpr double kJump = 0.05;         // seconds
   static constexpr double kDrift = 0.002;       // seconds
   static constexpr double kTempoStep = 0.005;   // half a percent
@@ -250,159 +176,134 @@ private:
     place.beat = std::isfinite(song.beat) ? song.beat : mLastBeat;
     place.beatsPerSample = place.bpm / 60 / mSampleRate;
 
-    // A host that never says it is playing may not have a song at all, so listen anyway.
-    if (song.playing)
-      mHostHasSong = true;
-    if (!song.playing && mHostHasSong) {
-      closeRun();
-      return place;
+    if (mIsRunning && !hasRoom(block.frames, kSpareMarks)) {
+      endRun();
+      mIsCatchingUp = true;
     }
-    if (!mRunIsOpen || song.playing != mRunHasSong) {
-      closeRun();
-      openRun(place.beat, song.playing);
-    } else if (song.playing) {
+    if (!mIsRunning)
+      startRun(place, block.frames);
+    else
       carryOn(place, block.frames);
-    } else {
-      place.beat = mExpectedBeat;
-    }
     return place;
+  }
+
+  void startRun(const Place& place, int frames) {
+    if (mIsStuck && place.beat == mLastBeat)
+      return;
+    if (!hasRoom(frames, 2 * kSpareMarks) || (mIsCatchingUp && !hasRoom(0, kMarks / 2)))
+      return;
+    if (mIsCatchingUp && mSound.room() < kSamples / 2)
+      return;
+    mIsCatchingUp = false;
+    openRun(place);
   }
 
   void carryOn(Place& place, int frames) {
     if (place.beat == mLastBeat) {
       // The song says it is playing but does not move. A few hosts repeat a position for a
       // block or two, and others have no position to give.
+      if (mStuckSeconds == 0)
+        mStuckFrom = {Mark::End, mSound.added(), mExpectedBeat};
       mStuckSeconds += frames / mSampleRate;
-      if (mStuckSeconds > kNoticeStuck)
-        losePlace();
       place.beat = mExpectedBeat;
+      if (mStuckSeconds > kNoticeStuck) {
+        closeRun(mStuckFrom);
+        mIsStuck = true;
+        mHasNoPosition.store(true, std::memory_order_relaxed);
+      }
       return;
     }
     mLastBeat = place.beat;
     mStuckSeconds = 0;
+    mHasNoPosition.store(false, std::memory_order_relaxed);
     const double tempoChange = std::abs(place.bpm - mLastBpm) / 60 * mLastSeconds;
     const double allowed = kJump * place.bpm / 60 + tempoChange;
     if (std::abs(place.beat - mExpectedBeat) > allowed)
-      jumpTo(place.beat);
+      jumpTo(place);
   }
 
-  // Going back to a place this run has already played is how a cycle looks. Then the pass just
-  // finished is kept until the next one is just as complete.
-  void jumpTo(double beat) {
-    const double end = mExpectedBeat;
+  // Making the same jump twice is how a cycle looks. Jumping back only once could be a click.
+  void jumpTo(const Place& place) {
+    Mark end = {Mark::End, mSound.added(), mExpectedBeat};
     const double slack = kJump * mLastBpm / 60;
-    const bool isCycle = mRunIsPlaced && beat >= mRunStart - slack && beat < end;
-    if (isCycle && mIsRecorded)
-      show();
-    closeRun();
-    openRun(beat, true);
-    mHasGoal = isCycle && shown() >= 0;
-    mGoal = end;
+    const bool isSameStart = std::abs(place.beat - mRunStart) < slack;
+    const bool isSameEnd = std::abs(mExpectedBeat - mJumpedFrom) < slack;
+    end.isCycle = mBeganWithJump && isSameStart && isSameEnd;
+    const double jumpedFrom = mExpectedBeat;
+    closeRun(end);
+    openRun(place);
+    mBeganWithJump = true;
+    mJumpedFrom = jumpedFrom;
   }
 
-  void openRun(double beat, bool hasSong) {
-    mRunIsOpen = true;
-    mRunHasSong = hasSong;
-    mRunIsPlaced = hasSong;
-    mRunStart = beat;
-    mExpectedBeat = beat;
-    mLastBeat = beat;
+  void openRun(const Place& place) {
+    mIsRunning = true;
+    mIsRecording.store(true, std::memory_order_relaxed);
+    mIsStuck = false;
     mStuckSeconds = 0;
-    mIsRecorded = false;
-    mHasGoal = false;
+    mBeganWithJump = false;
+    mRunStart = place.beat;
+    mExpectedBeat = place.beat;
+    mLastBeat = place.beat;
     mSinceKept = 0;
     mFilter.forget();
+    addMark({Mark::Begin, mSound.added(), place.beat, place.bpm, mRate});
   }
 
-  void closeRun() {
-    if (mRunIsOpen && mIsRecorded)
-      mReels[mWriting].close();
-    mRunIsOpen = false;
-    mFill.store(-1, std::memory_order_relaxed);
+  void endRun() {
+    if (mIsRunning)
+      closeRun({Mark::End, mSound.added(), mExpectedBeat});
   }
 
-  void losePlace() {
-    mRunIsPlaced = false;
-    if (mIsRecorded)
-      mReels[mWriting].losePlace();
+  void closeRun(const Mark& end) {
+    mIsRunning = false;
+    mIsRecording.store(false, std::memory_order_relaxed);
+    addMark(end);
   }
 
-  // ---- Recording ----
+  // ---- Marks ----
 
-  void keep(double y, const Place& place, int frame) {
-    Reel& writing = mReels[mWriting];
-    if (mIsRecorded) {
-      writing.push(y);
-      return;
-    }
-    if (std::abs(y) < kAudible)
-      return;
-    beginTake(place.beat + frame * place.beatsPerSample, place.bpm);
-    mReels[mWriting].push(y);
+  // Enough for an end and a new beginning, whatever happens in a block.
+  static constexpr int kSpareMarks = 4;
+
+  bool hasRoom(int frames, int marks) const {
+    return mSound.room() > frames / mKeepEvery + 1 && mMarks.room() >= marks;
   }
 
-  void beginTake(double beat, double bpm) {
-    mWriting = shown() == 0 ? 1 : 0;
-    mReels[mWriting].begin(mRate, mRunIsPlaced);
-    mReels[mWriting].addStretch(beat, bpm);
-    mIsRecorded = true;
-    if (!mHasGoal)
-      show();
+  void addMark(const Mark& mark) {
+    if (mark.kind != Mark::End)
+      mLastMark = mark;
+    mMarks.add(mark);
+    mMarks.share();
   }
 
-  void show() { mShown.store(mWriting, std::memory_order_release); }
-
-  void finishBlock(const Place& place, int frames) {
-    mExpectedBeat = place.beat + frames * place.beatsPerSample;
-    mLastBpm = place.bpm;
-    mLastSeconds = frames / mSampleRate;
-    if (!mIsRecorded) {
-      mFill.store(0, std::memory_order_relaxed);
-      return;
-    }
-    Reel& writing = mReels[mWriting];
-    writing.publish();
-    const double soFar = writing.length() / (kLongestTake * mRate);
-    mFill.store(writing.isFull() ? -1 : soFar, std::memory_order_relaxed);
-
-    const double slack = 2 * kJump * place.bpm / 60;
-    if (mHasGoal && mExpectedBeat >= mGoal - slack) {
-      show();
-      mHasGoal = false;
-    }
-  }
-
-  // A new stretch is needed only when the last one no longer says where the song is.
+  // A new mark is needed only when the last one no longer says where the song is.
   void stampPlace(const Place& place) {
-    if (!mIsRecorded)
-      return;
-    Reel& writing = mReels[mWriting];
-    const double gap = std::abs(writing.beatNow() - place.beat) * 60 / place.bpm;
-    const bool hasNewTempo = std::abs(place.bpm / writing.tempoNow() - 1) > kTempoStep;
-    if (gap > kDrift || hasNewTempo)
-      writing.addStretch(place.beat, place.bpm);
+    const double seconds = (mSound.added() - mLastMark.sample) / mRate;
+    const double gap = mLastMark.beat + seconds * mLastMark.bpm / 60 - place.beat;
+    const bool hasNewTempo = std::abs(place.bpm / mLastMark.bpm - 1) > kTempoStep;
+    if (std::abs(gap) * 60 / place.bpm > kDrift || hasNewTempo)
+      addMark({Mark::Move, mSound.added(), place.beat, place.bpm, mRate});
   }
 
-  Reel mReels[2];
-  std::atomic<int> mShown{-1};
-  std::atomic<double> mFill{-1};
-  std::atomic<bool> mIsHeld{false};
-  int mWriting = 0;
+  Pipe<std::int16_t, kSamples> mSound;
+  Pipe<Mark, kMarks> mMarks;
+  long long mMarksTaken = 0;  // only the window side uses this
+  std::atomic<bool> mIsRecording{false}, mHasNoPosition{false};
 
   double mSampleRate = 0, mRate = 11025;
   int mKeepEvery = 4, mSinceKept = 0;
   Filter mFilter;
 
   // The stretch of playback going on now.
-  bool mRunIsOpen = false, mRunHasSong = false, mRunIsPlaced = false;
-  bool mIsRecorded = false;
+  bool mIsRunning = false;
   double mRunStart = 0, mExpectedBeat = 0, mLastBeat = 0, mLastBpm = 120;
   double mLastSeconds = 0, mStuckSeconds = 0;
-  bool mHostHasSong = false;
-
-  // While a cycle repeats, where the pass being recorded has to get to before it is shown.
-  bool mHasGoal = false;
-  double mGoal = 0;
+  bool mBeganWithJump = false;
+  double mJumpedFrom = 0;
+  Mark mLastMark, mStuckFrom;
+  bool mIsStuck = false;
+  bool mIsCatchingUp = false;  // the tape was full, so wait until half of it has been heard
 };
 
 }  // namespace catcher

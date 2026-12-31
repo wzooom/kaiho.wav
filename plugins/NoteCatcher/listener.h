@@ -1,15 +1,15 @@
-// The window side of Note Catcher. work(), caught(), version(), message(), midiFile(), save() and
-// load() take no locks, so the plugin must never run two of them at once, and none on the audio
-// thread. The sound side may play at the same time.
+// The window side of Note Catcher. work(), caught(), version(), message(), midiFile(), clear(),
+// save() and load() take no locks, so the plugin must never run two of them at once, and none on
+// the audio thread. The sound side may play at the same time.
 //
 // Call work() many times a second, whether or not the window is open. Each call does a small part
 // of the listening, so nothing else on that thread is held up.
 #pragma once
+#include "hearing.h"
 #include "midi_file.h"
 #include "preview.h"
+#include "saving.h"
 #include "segments.h"
-#include "tape.h"
-#include <cstring>
 #include <string>
 
 namespace catcher {
@@ -20,41 +20,39 @@ struct Caught {
   Key key;                     // the one the notes were matched to
   double clear = 0;            // how much of the sound had one clear note, 0 to 1
   bool soundsUnclear = false;  // chords or drums: say so, and do not promise anything
-  bool isPlaced = false;       // the song position was known
-  bool isFull = false;         // it ran into the five minute limit
-  bool isEmpty = true;         // nothing has been recorded yet
+  bool isFull = false;         // no more of the song fits
+  bool isEmpty = true;         // nothing has been heard yet
   double bpm = 120;
-  double startBeat = 0;  // the file starts here, on a bar line if the position is known
+  double startBeat = 0;  // the file starts here, on a bar line
   double endBeat = 0;
   int firstBar = 1, lastBar = 1;
 };
 
 class Listener {
 public:
-  Listener(Tape& tape, Score& score) : mTape(tape), mScore(score) {}
+  Listener(Tape& tape, Score& score) : mTape(tape), mHearing(tape), mScore(score) {}
   Listener(const Listener&) = delete;
   Listener& operator=(const Listener&) = delete;
 
-  // One small slice of work. Returns true while there is more to do.
-  bool work(const Settings& settings, bool isCatching) {
-    if (!isCatching)
-      mTape.hold(false);
-    mIsCatching = isCatching;
-    followTape();
-    if (hearSome())
+  // One small slice of work. Returns true while there is more to do. While the song plays, the
+  // notes are worked out a few times a second, unless `isHurried` asks for them now.
+  bool work(const Settings& settings, bool isHolding, bool isHurried = false) {
+    mIsHolding = isHolding;
+    if (mHearing.work(kHearPerSlice))
       return true;
-    if (settings.sensitivity != mSettings.sensitivity)
-      mHasNewFrames = true;
-    if (mHasNewFrames) {
-      if (!mSegmenter.work(shown().frames, settings.sensitivity, kReadPerSlice))
-        return true;
-      mReading = mSegmenter.reading(shown().frames);
-      mHasNewFrames = false;
-      arrange(settings);
-    } else if (!(settings == mSettings)) {
-      arrange(settings);
+    if (mHearing.hasEnded()) {
+      keepTake(settings.beatsPerBar);
+      return true;
     }
-    return false;
+    if (mStep == Step::Done) {
+      if (settings.sensitivity != mReadSensitivity)
+        mStep = Step::Read;
+      else if (mHearing.newFrames() >= (isHurried ? 1 : framesPerLook()))
+        look(settings.beatsPerBar);
+    }
+    if (makeNotes(settings))
+      return true;
+    return isHurried && mHearing.newFrames() > 0;
   }
 
   const Caught& caught() const { return mCaught; }
@@ -69,265 +67,230 @@ public:
     return MidiFile::write(mCaught.notes, mCaught.startBeat, mCaught.endBeat, mCaught.bpm);
   }
 
-  // Plain sentences about where things stand.
+  // What is happening now, in a few words. Empty when nothing is.
+  std::string status() const {
+    if (mIsHolding)
+      return "Holding these notes";
+    if (mTape.isRecording())
+      return "Listening";
+    if (mWasSilent && !mCaught.notes.empty())
+      return "That was silent, so nothing changed";
+    if (!mCaught.notes.empty())
+      return "Play whole bars again to refresh them";
+    return "";
+  }
+
+  // Plain sentences about where things stand, and what to do next.
   std::string message() const {
-    if (mCaught.isEmpty)
-      return "Turn on Catch, then play the section once.";
+    if (mCaught.notes.empty())
+      return whyNoNotes();
     if (mCaught.soundsUnclear)
       return "This sounds like chords or drums, so the notes may be wrong.";
-    if (mCaught.notes.empty())
-      return "No clear notes yet. Try a higher Sensitivity or a lower Shortest note.";
     if (mCaught.isFull)
-      return "Stopped after five minutes. " + whereToDrop();
+      return "Only 15 minutes fit. " + whereToDrop();
     return whereToDrop();
   }
 
-  // Catch is on, but nothing is recorded until it has been switched off and on again, so that
-  // notes saved with a song are not lost by playing it.
-  bool isKeepingOldNotes() const { return mTape.isHeld() && mIsCatching; }
+  // Forgets every note. If the song is playing, it carries on listening from here.
+  void clear() { startFrom(Song{}); }
 
   // ---- Saving inside the song ----
 
   // Holds what work() has finished.
-  std::vector<std::uint8_t> save() const {
-    const Take& take = shown();
-    std::vector<std::uint8_t> bytes(kMark, kMark + 4);
-    if (take.frames.empty())
-      return bytes;
-    addNumber(bytes, (take.isPlaced ? 1 : 0) | (take.isFull ? 2 : 0), 1);
-    addDecimal(bytes, take.secondsPerFrame);
-    addDecimal(bytes, take.firstFrame);
-    addNumber(bytes, take.stretches.size(), 4);
-    for (const Stretch& stretch : take.stretches) {
-      addDecimal(bytes, stretch.second);
-      addDecimal(bytes, stretch.beat);
-      addDecimal(bytes, stretch.bpm);
-    }
-    addNumber(bytes, take.frames.size(), 4);
-    for (const Frame& frame : take.frames) {
-      addNumber(bytes, frame.pitch, 2);
-      addNumber(bytes, frame.level, 2);
-      addNumber(bytes, frame.clarity, 1);
-      addNumber(bytes, frame.fundamental, 1);
-    }
-    return bytes;
-  }
+  std::vector<std::uint8_t> save() const { return Saving::pack(mShown); }
 
   // Returns false, and changes nothing, if the bytes are not from save(). Call work() afterwards.
-  //
-  // Loaded notes are safe from being recorded over until work() has seen Catch switched off, so
-  // restore the controls before calling this.
+  // Loaded notes are like any others: playing a part of the song again refreshes that part.
   bool load(const std::uint8_t* bytes, std::size_t size) {
-    Unpacker from{bytes, size};
-    for (std::uint8_t expected : kMark) {
-      if (from.number(1) != expected)
-        return false;
-    }
-    Take take;
-    if (from.at < size && !unpack(from, take))
+    Song song;
+    if (!Saving::unpack(bytes, size, song))
       return false;
-    mTape.hold(!take.frames.empty());
-    mTakes[mShown] = take;
-    skipTape();
-    readFromStart();
+    startFrom(std::move(song));
     return true;
   }
 
 private:
   static constexpr int kHearPerSlice = 40;  // frames of 10 ms, so 3 calls a second keep up
   static constexpr int kReadPerSlice = 2000;
-  static constexpr double kAlmostSilent = -50;  // decibels
   static constexpr double kClearEnough = 0.6;
-  static constexpr std::uint8_t kMark[4] = {'N', 't', 'C', '1'};
 
-  // What has been heard of one reel.
-  struct Take {
-    std::vector<Frame> frames;
-    std::vector<Stretch> stretches;
-    double secondsPerFrame = 0.01;
-    double firstFrame = 0;  // seconds
-    bool isPlaced = false, isFull = false;
+  // The work left after the shown song has changed, one or more slices each.
+  enum class Step { Read, Sort, Tidy, Arrange, Done };
 
-    double secondsAt(int frame) const { return firstFrame + frame * secondsPerFrame; }
-    double beatAt(double second) const {
-      if (stretches.empty())
-        return second * 2;
-      size_t i = stretches.size() - 1;
-      while (i > 0 && stretches[i].second > second)
-        --i;
-      const Stretch& stretch = stretches[i];
-      return stretch.beat + (second - stretch.second) * stretch.bpm / 60;
-    }
-    double tempoAt(double second) const {
-      if (stretches.empty())
-        return 120;
-      size_t i = stretches.size() - 1;
-      while (i > 0 && stretches[i].second > second)
-        --i;
-      return stretches[i].bpm;
-    }
-  };
+  // ---- Putting takes into the song ----
 
-  const Take& shown() const { return mTakes[mShown]; }
+  // Long songs take longer to work out, so they are looked at less often.
+  int framesPerLook() const { return std::max(25, mShown.size() / 600); }
 
-  void readFromStart() {
+  // Shows what has been heard so far, without deciding on it yet.
+  void look(double beatsPerBar) {
+    mHearing.sawFrames();
+    Song song = withTake(beatsPerBar);
+    const std::vector<Frame>& before = mShown.frames();
+    const std::vector<Frame>& now = song.frames();
+    const bool isLonger = now.size() >= before.size() &&
+                          std::equal(before.begin(), before.end(), now.begin(), isSameFrame);
+    if (isLonger && now.size() == before.size())
+      return;
+    mShown = std::move(song);
+    mIsSettled = false;
+    if (!isLonger)
+      mSegmenter.restart();
+    mStep = Step::Read;
+  }
+
+  void keepTake(double beatsPerBar) {
+    if (isLongEnough())
+      mWasSilent = !hasSound(mHearing.take());
+    mKept = withTake(beatsPerBar);
+    mHearing.startNext();
+    const bool isSame =
+        mKept.size() == mShown.size() && std::equal(mKept.frames().begin(), mKept.frames().end(),
+                                                    mShown.frames().begin(), isSameFrame);
+    if (isSame && mIsSettled)
+      return;
+    // Read from the beginning, so that the notes do not depend on how the song was cut up while
+    // it played.
+    show(mKept);
+  }
+
+  void startFrom(Song song) {
+    mHearing.skip();
+    mKept = std::move(song);
+    mWasSilent = false;
+    show(mKept);
+    mReading = {};
+    arrange(mSettings);
+  }
+
+  void show(const Song& song) {
+    mShown = song;
+    mIsSettled = true;
     mSegmenter.restart();
-    mHasNewFrames = true;
+    mStep = Step::Read;
   }
 
-  // ---- Listening to the tape ----
+  Song withTake(double beatsPerBar) const {
+    const Song& take = mHearing.take();
+    if (!isLongEnough() || !hasSound(take))
+      return mKept;
+    Song mixed = Mixer::mix(mKept, take, playedThrough(take, beatsPerBar));
+    if (mixed.size() <= Song::kMostFrames)
+      return mixed;
 
-  // Leaves whatever is on the tape now unheard.
-  void skipTape() {
-    mBuilding = mShown;
-    mFollowed = mTape.shown();
-    mFollowedGeneration = mFollowed >= 0 ? mTape.reel(mFollowed).generation() : 0;
-    mIsFollowing = false;
+    Song shorter = take;
+    int cut = mixed.size() - Song::kMostFrames;
+    while (mixed.size() > Song::kMostFrames) {
+      shorter.cutTo(shorter.size() - cut);
+      mixed = Mixer::mix(mKept, shorter, playedThrough(shorter, beatsPerBar));
+      cut *= 2;
+    }
+    return mixed;
   }
 
-  // Starts on a new take when there is one. The old notes stay until it has caught up.
-  void followTape() {
-    if (mTape.isHeld()) {
-      // The sound side may have begun a take just before it noticed.
-      skipTape();
-      return;
-    }
-    const int index = mTape.shown();
-    if (index < 0)
-      return;
-    const std::uint32_t generation = mTape.reel(index).generation();
-    if (index == mFollowed && generation == mFollowedGeneration)
-      return;
-    mFollowed = index;
-    mFollowedGeneration = generation;
-    mIsFollowing = true;
-    mBuilding = 1 - mShown;
-    mTakes[mBuilding] = Take{};
-    mEar.setRate(mTape.reel(index).rate());
-    mTakes[mBuilding].secondsPerFrame = mEar.secondsPerFrame();
-    mTakes[mBuilding].firstFrame = 0;
-    mSound.resize(mEar.needs());
+  // The bars that were played from start to end. Only these replace what was there before, so that
+  // starting and stopping in the middle of a note cannot damage it. A cycle that has come round
+  // was played from start to end too, wherever its bar lines are.
+  Range playedThrough(const Song& take, double beatsPerBar) const {
+    constexpr double kNearly = 0.06;  // seconds
+    if (take.isEmpty())
+      return {};
+    const double bar = std::max(1.0, beatsPerBar);
+    const Range played = {take.beatAt(0), take.beatAt(take.size())};
+    if (mHearing.isWholeCycle())
+      return played;
+    const double nearlyAtStart = kNearly * take.tempoAt(0) / 60;
+    const double nearlyAtEnd = kNearly * take.tempoAt(take.size() - 1) / 60;
+    const double firstBar = bar * std::ceil((played.from - nearlyAtStart) / bar);
+    const double lastBar = bar * std::floor((played.to + nearlyAtEnd) / bar);
+    return {std::max(played.from, firstBar), std::min(played.to, lastBar)};
   }
 
-  // Returns true if there is more waiting.
-  bool hearSome() {
-    if (!mIsFollowing)
-      return false;
-    const Reel& reel = mTape.reel(mFollowed);
-    Take& take = mTakes[mBuilding];
-    const bool isClosed = reel.isClosed();
-    const int length = reel.length();
-    const int heard = int(take.frames.size());
+  // A cycle can be as short as anyone likes. Anything else that short is only a tap on Play.
+  bool isLongEnough() const {
+    return mHearing.isWholeCycle() || mHearing.take().size() >= kEnoughFrames;
+  }
 
-    mFresh.clear();
-    while (int(mFresh.size()) < kHearPerSlice &&
-           canHear(heard + int(mFresh.size()), length, isClosed)) {
-      mFresh.push_back(hearFrame(reel, heard + int(mFresh.size()), length));
-    }
-    const Take places = placesOn(reel, int(take.stretches.size()));
-    if (!reel.isStill(mFollowedGeneration)) {
-      // Recorded over while it was being read. The next call starts on whatever is there now.
-      mIsFollowing = false;
-      mFollowed = -1;
-      return true;
-    }
-    addTo(take, places);
-    if (mBuilding == mShown && !mFresh.empty())
-      mHasNewFrames = true;
-    if (canHear(int(take.frames.size()), length, isClosed))
-      return true;
-    if (mBuilding != mShown && hasSomethingToShow(take)) {
-      mShown = mBuilding;
-      readFromStart();
+  static constexpr int kEnoughFrames = 100;
+
+  // The tail of an echo, or a track that is muted, is no reason to change any notes.
+  static bool hasSound(const Song& take) {
+    constexpr double kAlmostSilent = -50;  // decibels
+    constexpr int kEnoughLoud = 10;        // frames
+    int loud = 0;
+    for (const Frame& frame : take.frames()) {
+      loud += frame.db() > kAlmostSilent;
+      if (loud >= kEnoughLoud)
+        return true;
     }
     return false;
   }
 
-  // The tail of an echo, or a click, is no reason to throw away the notes of the last take.
-  bool hasSomethingToShow(const Take& take) const {
-    constexpr int kEnough = 10;  // frames
-    if (shown().frames.empty())
-      return !take.frames.empty();
-    int loud = 0;
-    for (const Frame& frame : take.frames)
-      loud += frame.db() > kAlmostSilent;
-    return loud >= kEnough;
-  }
-
-  Frame hearFrame(const Reel& reel, int frame, int length) {
-    // The first frame is centred on the first sound of the take, with silence before it.
-    const int from = startOf(frame);
-    const int skip = std::max(0, -from);
-    const int count = std::min(mEar.needs(), length - from) - skip;
-    std::fill(mSound.begin(), mSound.end(), 0.0);
-    reel.copySound(from + skip, count, mSound.data() + skip);
-    return mEar.hear(mSound.data());
-  }
-
-  // The end of a finished take is heard too, as if silence followed it.
-  bool canHear(int frame, int length, bool isClosed) const {
-    const int needed = isClosed ? mEar.span() / 2 + 1 : mEar.needs();
-    return startOf(frame) + needed <= length;
-  }
-
-  int startOf(int frame) const { return frame * mEar.hop() - mEar.span() / 2; }
-
-  static Take placesOn(const Reel& reel, int fromStretch) {
-    Take places;
-    places.isPlaced = reel.isPlaced();
-    places.isFull = reel.isFull();
-    for (int i = fromStretch; i < reel.stretchCount(); ++i) {
-      places.stretches.push_back(reel.stretch(i));
-    }
-    return places;
-  }
-
-  void addTo(Take& take, const Take& places) {
-    take.frames.insert(take.frames.end(), mFresh.begin(), mFresh.end());
-    take.stretches.insert(take.stretches.end(), places.stretches.begin(), places.stretches.end());
-    if (take.isPlaced != places.isPlaced || take.isFull != places.isFull)
-      mHasNewFrames = true;
-    take.isPlaced = places.isPlaced;
-    take.isFull = places.isFull;
+  static bool isSameFrame(const Frame& a, const Frame& b) {
+    return a.pitch == b.pitch && a.level == b.level && a.clarity == b.clarity &&
+           a.fundamental == b.fundamental;
   }
 
   // ---- Making the result ----
 
+  // Returns true while there is more to do.
+  bool makeNotes(const Settings& settings) {
+    switch (mStep) {
+      case Step::Read:
+        mReadSensitivity = settings.sensitivity;
+        if (mSegmenter.work(mShown.frames(), settings.sensitivity, kReadPerSlice))
+          mStep = Step::Sort;
+        return true;
+      case Step::Sort:
+        mUntidy = mSegmenter.reading(mShown.frames());
+        mStep = Step::Tidy;
+        return true;
+      case Step::Tidy:
+        mSegmenter.tidy(mUntidy, mShown.frames());
+        mReading = std::move(mUntidy);
+        mStep = Step::Arrange;
+        return true;
+      case Step::Arrange:
+        arrange(settings);
+        mStep = Step::Done;
+        return false;
+      case Step::Done:
+        if (!(settings == mSettings))
+          arrange(settings);
+        return false;
+    }
+    return false;
+  }
+
   void arrange(const Settings& settings) {
     mSettings = settings;
-    const Take& take = shown();
-    const std::vector<HeardNote> heard = heardNotes(take);
-    const double origin = take.isPlaced || heard.empty() ? 0 : heard.front().start;
-    Arrangement arrangement = Arranger::arrange(heard, settings, origin);
+    const std::vector<HeardNote> heard = heardNotes();
+    Arrangement arrangement = Arranger::arrange(heard, settings);
 
     mCaught = Caught{};
     mCaught.notes = std::move(arrangement.notes);
     mCaught.key = arrangement.key;
     mCaught.clear = mReading.clear;
-    mCaught.isEmpty = take.frames.empty();
+    mCaught.isEmpty = mShown.isEmpty();
     mCaught.soundsUnclear = !mCaught.isEmpty && isUnclear(heard);
-    mCaught.isPlaced = take.isPlaced;
-    mCaught.isFull = take.isFull;
-    if (!mReading.segments.empty()) {
-      mCaught.bpm = take.tempoAt(take.secondsAt(mReading.segments.front().from));
-    }
+    mCaught.isFull = mShown.size() > Song::kMostFrames - kEnoughFrames;
+    if (!mReading.segments.empty())
+      mCaught.bpm = mShown.tempoAt(mReading.segments.front().from);
     placeInBars(settings.beatsPerBar);
-    mScore.write(mCaught.isPlaced ? mCaught.notes : std::vector<Note>{});
+    mScore.write(mCaught.notes);
     ++mVersion;
   }
 
   // In time order, and never two at once.
-  std::vector<HeardNote> heardNotes(const Take& take) const {
+  std::vector<HeardNote> heardNotes() const {
     std::vector<HeardNote> heard;
     double earliest = -1e9;
     for (const Segment& segment : mReading.segments) {
-      const double from = take.secondsAt(segment.from);
-      const double to = take.secondsAt(segment.to);
       HeardNote note;
-      note.seconds = to - from;
-      note.start = std::max(earliest, take.beatAt(from));
+      note.seconds = (segment.to - segment.from) * kFrameSeconds;
+      note.start = std::max(earliest, mShown.beatAt(segment.from));
       const double longest = note.seconds * kFastest / 60;
-      note.end = std::clamp(take.beatAt(to), note.start, note.start + longest);
+      note.end = std::clamp(mShown.beatAt(segment.to), note.start, note.start + longest);
       earliest = note.end;
       note.pitch = segment.pitch;
       note.velocity = velocityFor(segment.db);
@@ -362,135 +325,57 @@ private:
       return;
     constexpr double kRing = 0.12;  // beats
     const double bar = std::max(1.0, beatsPerBar);
+    const double start = mCaught.notes.front().start;
     double end = 0;
-    double start = mCaught.notes.front().start;
     for (const Note& note : mCaught.notes)
       end = std::max(end, note.start + note.length);
-    if (mCaught.isPlaced) {
-      mCaught.firstBar = int(std::floor(start / bar + 1e-6)) + 1;
-      // A note that rings over the bar line by a moment does not need another bar.
-      mCaught.lastBar = std::max(mCaught.firstBar, int(std::ceil((end - kRing) / bar)));
-      mCaught.startBeat = (mCaught.firstBar - 1) * bar;
-      mCaught.endBeat = mCaught.lastBar * bar;
-    } else {
-      mCaught.startBeat = start;
-      mCaught.endBeat = end;
-    }
+    mCaught.firstBar = int(std::floor(start / bar + 1e-6)) + 1;
+    // A note that rings over the bar line by a moment does not need another bar.
+    mCaught.lastBar = std::max(mCaught.firstBar, int(std::ceil((end - kRing) / bar)));
+    mCaught.startBeat = (mCaught.firstBar - 1) * bar;
+    mCaught.endBeat = mCaught.lastBar * bar;
+  }
+
+  // ---- Words ----
+
+  std::string whyNoNotes() const {
+    if (mIsHolding)
+      return "Turn off Hold notes, then press play.";
+    if (mTape.hasNoPosition())
+      return "This app doesn't say where the song is, so no notes can be caught.";
+    if (!mCaught.isEmpty)
+      return "No clear notes yet. Try a higher Sensitivity or a lower Shortest note.";
+    if (mTape.isRecording())
+      return "Listening. The notes appear here.";
+    if (mWasSilent)
+      return "No sound yet. Play a part of the song where this track has a tune.";
+    return "Press play. The notes appear here.";
   }
 
   std::string whereToDrop() const {
-    if (!mCaught.isPlaced) {
-      return "The song position is unknown, so the file starts at the first note.";
-    }
     const std::string first = std::to_string(mCaught.firstBar);
-    if (mCaught.firstBar == mCaught.lastBar) {
+    if (mCaught.firstBar == mCaught.lastBar)
       return "Bar " + first + ". Drop the notes at bar " + first + ".";
-    }
     return "Bars " + first + " to " + std::to_string(mCaught.lastBar) + ". Drop the notes at bar " +
            first + ".";
   }
 
-  // ---- Packing ----
-
-  static void addNumber(std::vector<std::uint8_t>& bytes, std::uint64_t value, int count) {
-    for (int i = 0; i < count; ++i)
-      bytes.push_back(std::uint8_t(value >> (8 * i)));
-  }
-
-  static void addDecimal(std::vector<std::uint8_t>& bytes, double value) {
-    std::uint64_t bits;
-    std::memcpy(&bits, &value, sizeof bits);
-    addNumber(bytes, bits, 8);
-  }
-
-  struct Unpacker {
-    const std::uint8_t* bytes;
-    std::size_t size;
-    std::size_t at = 0;
-    bool isBroken = false;
-
-    std::uint64_t number(int count) {
-      if (size - at < std::size_t(count)) {
-        isBroken = true;
-        return 0;
-      }
-      std::uint64_t value = 0;
-      for (int i = 0; i < count; ++i)
-        value |= std::uint64_t(bytes[at++]) << (8 * i);
-      return value;
-    }
-    double decimal(double lowest, double highest) {
-      const std::uint64_t bits = number(8);
-      double value;
-      std::memcpy(&value, &bits, sizeof value);
-      if (value >= lowest && value <= highest)
-        return value;
-      isBroken = true;
-      return lowest;
-    }
-  };
-
-  // Whether one stretch can follow another in a real take. The song may only have moved about as
-  // far as the time between them allows.
-  static bool canFollow(const Stretch& before, const Stretch& next) {
-    constexpr double kMostBeatsOff = 8;  // from a sudden change of tempo within a long block
-    const double seconds = next.second - before.second;
-    const double expected = before.beat + seconds * before.bpm / 60;
-    return seconds >= 0 && std::abs(next.beat - expected) <= kMostBeatsOff;
-  }
-
-  static bool unpack(Unpacker& from, Take& take) {
-    const std::uint64_t flags = from.number(1);
-    take.isPlaced = flags & 1;
-    take.isFull = flags & 2;
-    take.secondsPerFrame = from.decimal(0.0095, 0.0105);
-    take.firstFrame = from.decimal(0, 0.1);
-    const std::uint64_t stretchCount = from.number(4);
-    if (from.isBroken || stretchCount < 1 || stretchCount > std::uint64_t(Reel::kMaxStretches))
-      return false;
-    for (std::uint64_t i = 0; i < stretchCount && !from.isBroken; ++i) {
-      Stretch stretch;
-      stretch.second = from.decimal(0, kLongestTake);
-      stretch.beat = from.decimal(-1e7, 1e7);
-      stretch.bpm = from.decimal(kSlowest, kFastest);
-      if (i > 0 && !canFollow(take.stretches.back(), stretch))
-        return false;
-      take.stretches.push_back(stretch);
-    }
-    constexpr int kSpareFrames = 10;
-    const auto mostFrames = std::uint64_t(kLongestTake / take.secondsPerFrame) + kSpareFrames;
-    const std::uint64_t frameCount = from.number(4);
-    if (from.isBroken || frameCount > mostFrames)
-      return false;
-    if (from.size - from.at != frameCount * Frame::kBytes)
-      return false;
-    take.frames.resize(std::size_t(frameCount));
-    for (Frame& frame : take.frames) {
-      frame.pitch = std::uint16_t(from.number(2));
-      frame.level = std::uint16_t(from.number(2));
-      frame.clarity = std::uint8_t(from.number(1));
-      frame.fundamental = std::uint8_t(from.number(1));
-    }
-    return !from.isBroken;
-  }
-
   Tape& mTape;
+  Hearing mHearing;
   Score& mScore;
-  Ear mEar;
+
+  Song mKept;              // every take that is finished
+  Song mShown;             // the same, with what is playing now. The notes are made from this one.
+  bool mIsSettled = true;  // mShown has been read from the beginning, in one go
+
   Segmenter mSegmenter;
-  Reading mReading;
+  Reading mReading, mUntidy;
+  Step mStep = Step::Read;
+  double mReadSensitivity = -1;
   Settings mSettings;
   Caught mCaught;
   int mVersion = 0;
-  std::vector<double> mSound;
-  std::vector<Frame> mFresh;
-
-  // One take is shown while the next is worked out. They are the same while following along live.
-  Take mTakes[2];
-  int mShown = 0, mBuilding = 0;
-  int mFollowed = -1;
-  std::uint32_t mFollowedGeneration = 0;
-  bool mIsFollowing = false, mHasNewFrames = false, mIsCatching = false;
+  bool mIsHolding = false, mWasSilent = false;
 };
 
 }  // namespace catcher

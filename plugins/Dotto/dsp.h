@@ -100,7 +100,7 @@ public:
       mPrimed = true;
     }
 
-    const double bpm = b.transport.bpm > 1 ? b.transport.bpm : 120.0;
+    const double bpm = b.transport.usableBpm();
     const double beatsPerSample = bpm / 60.0 / mSampleRate;
     const int link = std::clamp(int(p[kChannel] + 0.5), 0, dotto::KickBus::kChannels - 1);
     if (int(p[kMode] + 0.5) == kImTheKick) {
@@ -157,6 +157,7 @@ private:
     const double* p = b.params;
     const bool followKick = int(p[kMode] + 0.5) != kInTime;
     const double lowsOnlyTarget = p[kLowsOnly] >= 0.5 ? 1 : 0;
+    const bool rolling = b.transport.isRolling();
     mExpectedBeat = -1;
     mSlot = kNoSlot;
 
@@ -164,7 +165,7 @@ private:
       const bool controlTick = i % kControlInterval == 0;
       double target = 0;
       mPlayhead = -1;
-      if (b.transport.playing) {
+      if (rolling) {
         const double beat = b.transport.beat + i * beatsPerSample;
         if (followKick) {
           if (controlTick)
@@ -226,7 +227,8 @@ private:
     // The detector needs about 2 ms to be sure, so hits are dated back by that much.
     const double detectorDelayBeats = 0.002 * mSampleRate * beatsPerSample;
     const double threshold = gs::dbToGain(-12 - 0.36 * b.params[kSense]);
-    const bool jumped = std::abs(b.transport.beat - mExpectedBeat) > 0.01;
+    const bool rolling = b.transport.isRolling();
+    const bool jumped = !rolling || std::abs(b.transport.beat - mExpectedBeat) > 0.01;
     if (jumped || link != mLink)
       mSlot = kNoSlot;
     mLink = link;
@@ -239,7 +241,7 @@ private:
         b.out[c][i] = b.in[c][i];
       }
       const bool hit = mDetector.hears(sum / b.channels, threshold);
-      if (!b.transport.playing)
+      if (!rolling)
         continue;
 
       const double beat = b.transport.beat + i * beatsPerSample - detectorDelayBeats;
