@@ -1,5 +1,6 @@
 // A plugin's real sound code, built to run in a browser. web/kaiho-worklet.js is the other half.
 #include "gs.h"
+#include "event_queue.h"
 #include "guard.h"
 #include "dsp.h"
 #include <type_traits>
@@ -10,7 +11,6 @@
 namespace {
 
 constexpr int kMaxFrames = 1024;
-constexpr int kMaxEvents = 256;
 constexpr int kMaxNote = 127;
 constexpr int kNumParams = int(std::size(PluginDSP::kParams));
 constexpr int kNumPresets = int(std::size(PluginDSP::kPresets));
@@ -20,8 +20,7 @@ gs::EarGuard guard;
 double sampleRate = 0;  // 0 until init
 double params[kNumParams];
 gs::Transport transport;
-gs::NoteEvent events[kMaxEvents];
-int numEvents = 0;
+gs::EventQueue events;
 
 // The browser's sound is 32-bit, and the plugin's is 64-bit.
 float browserInput[2][kMaxFrames];
@@ -56,7 +55,7 @@ extern "C" {
 
 void EXPORT(init)(double rate) {
   sampleRate = rate;
-  numEvents = 0;
+  events.clear();
   for (int i = 0; i < kNumParams; ++i)
     params[i] = PluginDSP::kParams[i].def;
   dsp.reset(rate, kMaxFrames);
@@ -84,23 +83,18 @@ double EXPORT(getParam)(int index) {
   return isParam(index) ? params[index] : 0;
 }
 
-// `type` is a gs::NoteEvent::Type. Send events in time order; `offset` is in samples from the
-// start of the next block.
+// `type` is a gs::NoteEvent::Type. `offset` is in samples from the start of the next block.
 void EXPORT(event)(int type, int note, double value, int offset) {
   if (type < gs::NoteEvent::On || type > gs::NoteEvent::Control)
     return;
   if (note < 0 || note > kMaxNote || !std::isfinite(value))
     return;
-  if (numEvents == kMaxEvents) {
-    // Dropping an event could lose a note-off and leave a note hanging, so stop everything.
-    numEvents = 0;
-    dsp.reset(sampleRate, kMaxFrames);
-  }
-  gs::NoteEvent& event = events[numEvents++];
+  gs::NoteEvent event;
   event.type = gs::NoteEvent::Type(type);
   event.offset = std::max(0, offset);
   event.note = note;
   event.value = std::clamp(value, event.type == gs::NoteEvent::Bend ? -1.0 : 0.0, 1.0);
+  events.add(event);
 }
 
 void EXPORT(setTransport)(double bpm, double beat, int playing) {
@@ -132,8 +126,7 @@ void EXPORT(process)(int frames) {
     return;
   for (int c = 0; c < 2; ++c)
     std::copy_n(browserInput[c], frames, pluginInput[c]);
-  for (int i = 0; i < numEvents; ++i)
-    events[i].offset = std::min(events[i].offset, frames - 1);
+  events.keepWithin(frames);
 
   const double* in[2] = {pluginInput[0], pluginInput[1]};
   double* out[2] = {pluginOutput[0], pluginOutput[1]};
@@ -147,10 +140,10 @@ void EXPORT(process)(int frames) {
   block.frames = frames;
   block.params = params;
   block.transport = transport;
-  block.events = events;
-  block.nEvents = numEvents;
+  block.events = events.data();
+  block.nEvents = events.size();
   dsp.process(block);
-  numEvents = 0;
+  events.clear();
   if (!guard.process(nullptr, out, 2, frames))
     dsp.reset(sampleRate, kMaxFrames);
 

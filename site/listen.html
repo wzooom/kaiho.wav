@@ -368,8 +368,8 @@
           this.startTime = context.currentTime + 0.06;
           this.loopSeconds = Math.min(onBuffer.duration, (demo.beats * 60) / demo.bpm);
           this.fade = context.createGain();
-          this.fade.gain.setValueAtTime(0, this.startTime);
-          this.fade.gain.linearRampToValueAtTime(1, this.startTime + FADE_IN_SECONDS);
+          this.fade.gain.value = 0;
+          this.fade.gain.setTargetAtTime(1, this.startTime, FADE_IN_SECONDS / 3);
           this.fade.connect(master);
           this.sources = [];
           this.versionGains = {};
@@ -402,6 +402,8 @@
           current = null;
           if (this.fade) {
             const now = context.currentTime;
+            // Stops the fade in, if it is still to come. One that is under way turns round smoothly.
+            this.fade.gain.cancelScheduledValues(now);
             this.fade.gain.setTargetAtTime(0, now, 0.015);
             for (const source of this.sources) source.stop(now + 0.12);
             this.fade = null;
