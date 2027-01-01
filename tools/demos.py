@@ -82,7 +82,7 @@ class Renderer:
     def play_clip(self, preset, bpm, x):
         source = self.work / "in.f32"
         x.astype("<f4").tofile(source)
-        return self.play(preset, bpm, source)
+        return self.play(preset, bpm, source, "demo")
 
 
 def write_mp3(x, path):

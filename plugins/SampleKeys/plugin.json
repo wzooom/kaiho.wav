@@ -1,0 +1,9 @@
+{
+  "name": "Sample Keys",
+  "id": "SmKy",
+  "type": "instrument",
+  "version": "0.1.0",
+  "accent": "5B8CFF",
+  "tagline": "A sampler keyboard where every key lasts the same length",
+  "description": "Pick one of eight built-in sounds and play it on any key. On an old sampler, high notes run fast and low notes run slow. Here the pitch changes and the length does not, or you can switch the old behaviour back on. Far from its original note any sampled sound gets less natural. Every sound is made by our own code, so there is nobody else's recording in it."
+}

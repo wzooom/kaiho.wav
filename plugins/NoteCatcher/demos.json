@@ -1,0 +1,8 @@
+[
+  {"clip": "sung-tune", "preset": "Vocal Melody"},
+  {"clip": "hummed-tune", "preset": "Hummed Idea"},
+  {"clip": "bass-line", "preset": "Bassline"},
+  {"clip": "lead-line", "preset": "Lead Line"},
+  {"clip": "piano-scale", "preset": "Instant Harmony"},
+  {"clip": "hummed-tune", "preset": "Tight to the Grid"}
+]

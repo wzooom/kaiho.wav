@@ -1,0 +1,9 @@
+{
+  "name": "Robot Choir",
+  "id": "RbCh",
+  "type": "effect",
+  "version": "0.1.0",
+  "accent": "B9A5FF",
+  "tagline": "Turns a voice into a robot choir, with its own chords built in",
+  "description": "Put it on a voice, pick the key of your song, and the words come out sung by a robot choir. The chords are inside, so there is no second track and nothing to connect. It goes quiet when the voice does."
+}

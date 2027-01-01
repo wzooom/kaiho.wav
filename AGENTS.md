@@ -15,7 +15,7 @@ pass. If a check seems wrong for your plugin, stop and report why.
 
 | File | What it holds |
 |---|---|
-| `plugin.json` | Name, four-character `id` (unique, at least one capital), `type` (`effect` or `instrument`), `version`, `accent` colour, `tagline`, `description` |
+| `plugin.json` | Name, four-character `id` (unique, at least one capital), `type` (`effect` or `instrument`), `version`, `accent` colour, `tagline`, `description`. `catches_notes` is only for a plugin that hears notes and hands them out as a MIDI file, like Note Catcher |
 | `dsp.h` | The sound: one class, with `using PluginDSP = YourClass;` at the end. Knobs and presets are tables in it. The contract is at the bottom of `core/gs.h` |
 | Other headers | Optional. Split `dsp.h` when it covers more than one subject, as Dotto does with `KickBus.h` |
 | `tests.h` | `pluginTests(Bench&)`: proof that it does its job. `pluginDemos(Bench&)`: may be empty |

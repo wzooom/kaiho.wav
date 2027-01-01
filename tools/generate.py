@@ -4,6 +4,7 @@
 Usage: tools/generate.py <output folder>. Prints the plugin names, separated by semicolons.
 """
 
+import functools
 import json
 import math
 import pathlib
@@ -62,7 +63,8 @@ CONFIG_TEMPLATE = """\
 #define PLUG_DOES_MIDI_IN {midi_in}
 #define PLUG_DOES_MIDI_OUT 0
 #define PLUG_DOES_MPE 0
-#define PLUG_DOES_STATE_CHUNKS 0
+#define PLUG_DOES_STATE_CHUNKS {catches_notes}
+#define PLUG_CATCHES_NOTES {catches_notes}
 #define PLUG_HAS_UI 1
 #define PLUG_WIDTH 720
 #define PLUG_HEIGHT {height}
@@ -120,6 +122,14 @@ def table_text(code, start):
     return text[: text.index("};")]
 
 
+@functools.cache
+def library_headers():
+    """The names of iPlug2's headers. One of ours with the same name would be read instead."""
+    folders = ("IPlug", "IGraphics", "WDL")
+    paths = (path for folder in folders for path in (ROOT / "iPlug2" / folder).rglob("*.h"))
+    return {path.name.lower() for path in paths}
+
+
 def read_preset_names(code):
     return re.findall(r'\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*\{', table_text(code, "kPresets[]"))
 
@@ -163,6 +173,9 @@ class Plugin:
         unknown = set(self.credit) - set(self.presets)
         if unknown:
             sys.exit(f"{self.folder}: artists.json names presets that do not exist: {unknown}")
+        for header in self.source.glob("*.h"):
+            if header.name.lower() in library_headers():
+                sys.exit(f"{self.folder}: iPlug2 has its own {header.name}, so rename this one")
 
     def names_header(self):
         return NAMES_TEMPLATE.format(
@@ -188,6 +201,7 @@ class Plugin:
             channel_io=self.type["channel_io"],
             plug_type=self.type["plug_type"],
             midi_in=self.type["midi_in"],
+            catches_notes=int(self.meta.get("catches_notes", False)),
             height=window_height(self.param_count),
             red=red,
             green=green,
@@ -239,7 +253,7 @@ class Plugin:
         write_if_changed(project / "names.h", self.names_header())
         write_if_changed(project / "config.h", self.config_header())
         write_if_changed(resources / f"{self.folder}-AU-Info.plist", self.info_plist())
-        for name in ("Plugin.cpp", "Plugin.h", "Window.h"):
+        for name in ("Plugin.cpp", "Plugin.h", "Window.h", "CaughtNotes.h"):
             write_if_changed(project / name, (ROOT / "core/plugin" / name).read_text())
         for name in ("resource.h", "main.rc", "main.rc_mac_dlg", "main.rc_mac_menu"):
             example = (IPLUG_RESOURCES / name).read_text(errors="replace")
