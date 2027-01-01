@@ -12,6 +12,7 @@ export const SHAPES = {
   choir: 6,
   echo: 7,
   notes: 8,
+  thinSlices: 9,
 };
 
 /** A plugin that is not listed gets the star. */
@@ -28,6 +29,10 @@ const PLUGIN_SHAPES = {
 };
 
 export const shapeFor = (pluginName) => PLUGIN_SHAPES[pluginName] ?? SHAPES.star;
+
+/** The installer keeps Half Speed's first shape, because the owner wants it to stay as it is. */
+export const installerShapeFor = (pluginName) =>
+  pluginName === 'Half Speed' ? SHAPES.thinSlices : shapeFor(pluginName);
 
 export const PIECE_SHAPES = `
 // Joins two shapes with a rounded seam.
@@ -80,6 +85,21 @@ float slicesDistance(vec3 point) {
     vec2 edge = vec2(length(local.xz) - radius + 0.13, abs(local.y) - 0.01);
     float disc = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - 0.13;
     surface = smoothUnion(surface, disc, 0.24);
+  }
+  return surface;
+}
+
+// The same stack with seven thin, separate discs, as it looks in the installer.
+float thinSlicesDistance(vec3 point) {
+  float surface = 9.0;
+  for (int i = 0; i < 7; i++) {
+    float level = float(i) - 3.0;
+    float sway = sin(level * 2.1 + uTime * 1.3) * 0.11 * (1.0 + uKick);
+    vec3 local = point - vec3(sway, level * 0.225 * (1.0 + uKick * 0.2), 0.0);
+    float radius = 0.74 - abs(level) * 0.075;
+    vec2 edge = vec2(length(local.xz) - radius + 0.05, abs(local.y) - 0.026);
+    float disc = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - 0.05;
+    surface = min(surface, disc);
   }
   return surface;
 }
@@ -185,6 +205,7 @@ float shapeDistance(vec3 point, float shape) {
   if (shape < 5.5) return keysDistance(point);
   if (shape < 6.5) return choirDistance(point);
   if (shape < 7.5) return echoDistance(point);
-  return notesDistance(point);
+  if (shape < 8.5) return notesDistance(point);
+  return thinSlicesDistance(point);
 }
 `;

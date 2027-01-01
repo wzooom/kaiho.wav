@@ -3,7 +3,7 @@
 import { byId } from './dom.js';
 import { pointer } from './star/star-input.js';
 import { installerShader } from './star/shaders/installer.js';
-import { SHAPES, shapeFor } from './star/shaders/shapes.js';
+import { SHAPES, installerShapeFor } from './star/shaders/shapes.js';
 import { rotationMatrix, setCanvasSize, setChromeColors } from './star/star-renderer.js';
 import { createDrawingContext, createShader } from './star/webgl.js';
 import { currentPalette } from './state.js';
@@ -24,7 +24,7 @@ const canvas = byId('melt');
 let shader;
 
 /** One for each plugin, then the hollow star that shows when nothing is chosen. */
-const pieces = [...DEMOS.map(({ name }) => shapeFor(name)), SHAPES.star].map((shape) => ({
+const pieces = [...DEMOS.map(({ name }) => installerShapeFor(name)), SHAPES.star].map((shape) => ({
   shape,
   x: ENTRANCE,
   y: 0,
