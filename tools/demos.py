@@ -6,8 +6,12 @@ ffmpeg. A demo is {"clip": id, "preset": preset name, "layer": "kick" (optional)
 {"riff": chords|onefinger|bass|arp|lead|scale, "preset": preset name, "bpm": number} for
 instruments. An instrument can bring its own tune: "riff" is then a new short name, with
 "title": "what you hear" and "notes": [[beat, length in beats, note number, velocity 0 to 1], ...]
-over 16 beats. A layer is a kick added after the plugin, in both versions, as you would hear it in
+over 16 beats. A layer is a kick added after the plugin, in every version, as you would hear it in
 a song.
+
+If plugin.json names a "demo_slider", a knob that fades evenly between the clip and the effect at
+its fullest, each demo also gets a "full" version with that knob at its highest. The website mixes
+"off" and "full" to let people turn the knob; "amount" is where the preset has it, from 0 to 1.
 """
 
 import json
@@ -79,10 +83,17 @@ class Renderer:
             tune = "riff:" + demo["riff"]
         return self.play(demo["preset"], bpm, tune, str(RIFF_BEATS))
 
-    def play_clip(self, preset, bpm, x):
+    def play_clip(self, preset, bpm, x, full_knob=None):
         source = self.work / "in.f32"
         x.astype("<f4").tofile(source)
-        return self.play(preset, bpm, source, "demo")
+        return self.play(preset, bpm, source, "demo", *([full_knob] if full_knob else []))
+
+    def knob_amount(self, preset, knob):
+        """Where a preset has a knob, from 0 to 1."""
+        index = [param["name"] for param in self.info["params"]].index(knob)
+        param = self.info["params"][index]
+        value = self.info["presets"][self.presets.index(preset)]["values"][index]
+        return (value - param["min"]) / (param["max"] - param["min"])
 
 
 def write_mp3(x, path):
@@ -118,30 +129,44 @@ def kick_layer(clip, frames):
     return kick[:frames] * KICK_LEVEL / np.abs(kick).max()
 
 
-def render(renderer, demo, clips):
-    """Returns the clip's details and its sound with the effect off (or None) and on."""
+def render(renderer, demo, clips, slider):
+    """Returns the clip's details and its versions: on, and for effects off and maybe full."""
     if renderer.info["instrument"]:
         clip = riff_info(demo)
-        off = None
-        on = renderer.play_riff(demo, clip["bpm"])
+        versions = {"on": renderer.play_riff(demo, clip["bpm"])}
     else:
         clip = clips[demo["clip"]]
         off = load(ROOT / "clips" / f"{clip['id']}.flac") * CLIP_LEVEL
-        on = renderer.play_clip(demo["preset"], clip["bpm"], off)
+        versions = {"off": off, "on": renderer.play_clip(demo["preset"], clip["bpm"], off)}
+        if slider:
+            versions["full"] = renderer.play_clip(demo["preset"], clip["bpm"], off, slider)
 
     if demo.get("layer") == "kick":
-        kick = kick_layer(clip, len(on))
-        on = on[: len(kick)] + kick
-        if off is not None:
-            off = off[: len(kick)] + kick
-    if off is not None and not demo.get("layer"):
+        kick = kick_layer(clip, len(versions["on"]))
+        versions = {name: x[: len(kick)] + kick for name, x in versions.items()}
+    elif slider:
+        raise ValueError("a demo with a slider needs a layer, because its level is not matched")
+    elif "off" in versions:
         # The same average level, so that switching on is never a jump in volume.
-        on = on * np.sqrt((off**2).mean() / (on**2).mean())
-    return clip, off, on
+        off, on = versions["off"], versions["on"]
+        versions["on"] = on * np.sqrt((off**2).mean() / (on**2).mean())
+    return clip, versions
+
+
+def gets_louder(off, on, name):
+    """Whether switching the effect on raises the level too much. Says so if it does."""
+    rise = 10 * np.log10((on**2).mean() / (off**2).mean())
+    loudest_rise = 20 * np.log10(loudest_moment(on) / loudest_moment(off))
+    # Written so that broken sound, where neither is a number, fails too.
+    if rise <= MAX_RISE_DB and loudest_rise <= MAX_LOUDEST_RISE_DB:
+        return False
+    rises = f"{rise:.1f} dB on average, {loudest_rise:.1f} dB in its loudest moment"
+    print("  TOO LOUD", name, f"gets louder when switched on: {rises}")
+    return True
 
 
 def shared_gain(versions):
-    """One gain for both versions, so that off and on compare fairly."""
+    """One gain for every version, so that they compare fairly."""
     peak = max(np.abs(x).max() for x in versions)
     loudness = max(loudest_moment(x) for x in versions)
     return min(TARGET_PEAK / peak, TARGET_LOUDNESS / loudness)
@@ -152,13 +177,12 @@ def file_stem(name, clip_id, preset):
     return f"{name}-{clip_id}-{slug}".lower()
 
 
-def demo_entry(demo, clip, stem, credit):
+def demo_entry(demo, clip, credit):
     """The demo's entry for demos.json."""
     preset = demo["preset"]
     entry = {
         "preset": credit.get(preset, preset),
         "about": preset if preset in credit else "",
-        "on": stem + "-on.mp3",
     }
     for key in ("title", "bpm", "beats", "credit", "licence", "url"):
         entry[key] = clip.get(key)
@@ -172,36 +196,39 @@ def make_demos(name, out, work):
     renderer = Renderer(folder, work)
     clips = {clip["id"]: clip for clip in read_json(ROOT / "clips/clips.json")}
     credit = read_json(ROOT / "artists.json").get(name, {})
+    plugin = read_json(folder / "plugin.json")
+    slider = plugin.get("demo_slider")
     entries = []
     too_loud = 0
 
     for demo in read_json(folder / "demos.json"):
-        clip, off, on = render(renderer, demo, clips)
-        if off is not None:
-            rise = 10 * np.log10((on**2).mean() / (off**2).mean())
-            loudest_rise = 20 * np.log10(loudest_moment(on) / loudest_moment(off))
-            # Written so that broken sound, where neither is a number, fails too.
-            if not (rise <= MAX_RISE_DB and loudest_rise <= MAX_LOUDEST_RISE_DB):
-                rises = f"{rise:.1f} dB on average, {loudest_rise:.1f} dB in its loudest moment"
-                print("  TOO LOUD", demo["preset"], f"gets louder when switched on: {rises}")
-                too_loud += 1
-                continue
+        clip, versions = render(renderer, demo, clips, slider)
+        off = versions.get("off")
+        if off is not None and any(
+            gets_louder(off, x, f"{demo['preset']} ({version})")
+            for version, x in versions.items()
+            if version != "off"
+        ):
+            too_loud += 1
+            continue
 
-        gain = shared_gain([x for x in (off, on) if x is not None])
+        gain = shared_gain(versions.values())
         stem = file_stem(name, clip["id"], demo["preset"])
-        entry = demo_entry(demo, clip, stem, credit)
+        entry = demo_entry(demo, clip, credit)
+        if slider:
+            entry["slider"] = slider
+            entry["amount"] = renderer.knob_amount(demo["preset"], slider)
         refused = 0
-        if off is not None:
-            entry["off"] = stem + "-off.mp3"
-            refused += not write_mp3(off * gain, out / entry["off"])
-        refused += not write_mp3(on * gain, out / entry["on"])
+        for version, x in versions.items():
+            entry[version] = f"{stem}-{version}.mp3"
+            refused += not write_mp3(x * gain, out / entry[version])
         if refused:
             too_loud += refused
         else:
             entries.append(entry)
 
     summary = {
-        "plugin": read_json(folder / "plugin.json"),
+        "plugin": plugin,
         "params": renderer.info["params"],
         "presets": renderer.info["presets"],
         "demos": entries,
