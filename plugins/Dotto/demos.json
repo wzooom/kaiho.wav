@@ -6,5 +6,5 @@
   {"clip": "night-owl", "preset": "Big Room Breath", "layer": "kick"},
   {"clip": "supersaw", "preset": "Hat Chopper", "layer": "kick"},
   {"clip": "cherubs", "preset": "Barely There", "layer": "kick"},
-  {"clip": "piano-scale", "preset": "Gentle breathing"}
+  {"clip": "piano-scale", "preset": "Gentle breathing", "layer": "kick"}
 ]

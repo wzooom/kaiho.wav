@@ -1,15 +1,20 @@
-// Draws the first screen, one frame at a time.
-import { loudestPeak, loudnessAt } from './demo-info.js';
+// Draws everything that moves, one frame at a time. It only ever draws on canvases behind the page,
+// so nothing the visitor clicks or reads can move.
+import { drawLane, drawScope, heardLoudness } from './drawing.js';
+import { drawInstallerPiece, lowerInstallerResolution } from './installer-piece.js';
 import { showNotes } from './keyboard.js';
 import { clamp, mix } from './math.js';
+import { effectFor, movePageEffect, pageEffect } from './page-effect.js';
+import { chosenFlags } from './picker.js';
 import { calmMotion } from './reduced-motion.js';
 import { isExamplePlaying } from './sound/example.js';
 import { isAnyNoteHeld } from './sound/held-notes.js';
-import { instrumentLoudness } from './sound/instrument.js';
 import { isPlaying, loopPosition } from './sound/player.js';
+import { instrumentLoudness } from './sound/plugin-node.js';
+import { currentRendering } from './sound/renderings.js';
 import { drawSparkles } from './sparkles.js';
-import { heroLayout, layOutHero } from './star/hero-layout.js';
-import { SHAPES } from './star/shaders/chrome-star.js';
+import { heroLayout, layOutHero, resizeCanvases } from './star/hero-layout.js';
+import { shapeFor } from './star/shaders/shapes.js';
 import { pointer } from './star/star-input.js';
 import {
   easedMorph,
@@ -19,16 +24,10 @@ import {
   starMotion,
   starScale,
 } from './star/star-motion.js';
-import { drawBackground, drawStar, lowerStarResolution } from './star/star-renderer.js';
-import { currentDemo, currentPlugin, isEffectHeard, isInstrumentChosen } from './state.js';
+import { drawBackground, drawStar, drawTitle, lowerStarResolution } from './star/star-renderer.js';
+import { currentPlugin, currentSound, isEffectHeard, isInstrumentChosen } from './state.js';
 import { applyPalette, isBright } from './theme.js';
-import { drawScope } from './waveforms.js';
 
-/** A plugin that is not listed gets the star. */
-const PLUGIN_SHAPES = {
-  'Easy Chords': SHAPES.rings,
-  'Half Speed': SHAPES.slices,
-};
 const LONGEST_FRAME_SECONDS = 0.05;
 const SLOW_FRAME_SECONDS = 0.028;
 /** How many more slow frames than good ones it takes to lower the resolution. */
@@ -36,13 +35,12 @@ const SLOW_FRAMES_ALLOWED = 40;
 /** With reduced motion, everything is drawn as it looks at this time. */
 const STILL_TIME = 2;
 
-const [firstWord, secondWord] = document.querySelectorAll('.word span');
 let previousTime = 0;
 let previousBeat = 0;
 let wasBright = false;
 let slowFrames = 0;
 
-const currentShape = () => PLUGIN_SHAPES[currentPlugin().name] ?? SHAPES.star;
+const currentShape = () => shapeFor(currentPlugin().name);
 
 export function startAnimation() {
   setStarShape(currentShape());
@@ -54,16 +52,29 @@ function drawFrame(now) {
   const seconds = Math.min(LONGEST_FRAME_SECONDS, (now - previousTime) / 1000);
   previousTime = now;
   drawSparkles();
-  if (!heroLayout.isVisible || !heroLayout.width) return;
+  if (!heroLayout.width) return;
 
+  resizeCanvases();
   const still = calmMotion.matches;
-  const time = still ? STILL_TIME : now / 1000;
   const position = loopPosition();
-  const beat = position * currentDemo().beats;
   const loudness = currentLoudness(position);
+  updateBrightness();
+  movePageEffect({
+    seconds,
+    still,
+    pluginName: currentPlugin().name,
+    isBright: isBright(),
+    isPlaying: isPlaying() || isAnyNoteHeld(),
+    sound: currentSound(),
+    rendering: currentRendering(),
+    position,
+    loudness,
+  });
+  // Under a plugin that slows things down, everything drawn slows down.
+  const time = still ? STILL_TIME : pageEffect.time;
+  const beat = position * currentSound().beats;
 
   if (isExamplePlaying()) showNotes();
-  updateBrightness();
   nudgeOnBeat(beat, loudness);
   moveStar({
     seconds,
@@ -73,17 +84,27 @@ function drawFrame(now) {
     isBright: isBright(),
     isPlaying: isPlaying(),
     loudness,
+    reach: floodReach(),
   });
-  drawScene(time, still, beat % 1);
-  if (!still) moveTitle();
-  drawScope(position);
+  drawBackground({
+    layout: heroLayout,
+    scrolled: scrollY,
+    time,
+    beat: beat % 1,
+    beatStrength: beatRingStrength(still),
+    flood: starMotion.flood,
+  });
+  if (heroLayout.isVisible) {
+    drawFirstScreen(time, still);
+    drawScope(position);
+    drawLane();
+  }
+  drawInstallerPiece({ seconds, time, still, chosen: chosenFlags() });
   keepUpWithSlowDevices(seconds);
 }
 
 function currentLoudness(position) {
-  if (isInstrumentChosen()) return instrumentLoudness();
-  const demo = currentDemo();
-  return loudnessAt(demo, isEffectHeard(), position) / loudestPeak(demo);
+  return isInstrumentChosen() ? instrumentLoudness() : Math.min(1, heardLoudness(position));
 }
 
 function updateBrightness() {
@@ -99,14 +120,14 @@ function nudgeOnBeat(beat, loudness) {
   if (isPlaying()) nudgeStar(0.55 * loudness);
 }
 
-function drawScene(time, still, beat) {
-  drawBackground({
-    layout: heroLayout,
-    time,
-    beat,
-    beatStrength: beatRingStrength(still),
-    flood: starMotion.flood,
-  });
+/** The corner of the window furthest from the star, in star radii, with some to spare. */
+function floodReach() {
+  const { starX, starY, starRadius } = heroLayout;
+  const down = Math.abs(scrollY - starY) + innerHeight;
+  return Math.hypot(Math.max(starX, innerWidth - starX), down) / starRadius + 2;
+}
+
+function drawFirstScreen(time, still) {
   drawStar({
     layout: heroLayout,
     time,
@@ -117,24 +138,30 @@ function drawScene(time, still, beat) {
       roll: 0.12 * Math.sin(time * 0.4),
     },
     kick: starMotion.kick,
+    glitch: effectFor(currentPlugin().name).isSmooth ? 0 : starMotion.kick,
     brightness: clamp(starMotion.flood, 0, 1),
+    flood: starMotion.flood,
     morph: { from: starMotion.fromShape, to: starMotion.toShape, amount: easedMorph() },
     light: { x: pointer.x, y: -pointer.y },
   });
+  drawTitle({
+    layout: heroLayout,
+    time,
+    flood: starMotion.flood,
+    lean: still ? { x: 0, y: 0 } : { x: pointer.x * 10, y: pointer.y * 10 },
+    swell: still ? 1 : titleSwell(),
+  });
+}
+
+/** The title pulses with the sound. */
+function titleSwell() {
+  const isPulsing = isPlaying() && isEffectHeard();
+  return isPulsing ? mix(0.95, 1.01, starMotion.swell) : 1 + starMotion.kick * 0.03;
 }
 
 function beatRingStrength(still) {
   if (still) return 0;
   return isPlaying() ? 1 : 0.35;
-}
-
-/** The two halves of the title lean apart as the pointer moves, and pulse with the sound. */
-function moveTitle() {
-  const isPulsing = isPlaying() && isEffectHeard();
-  const scale = isPulsing ? mix(0.92, 1.01, starMotion.loudness) : 1 + starMotion.kick * 0.03;
-  const { x, y } = pointer;
-  firstWord.style.transform = `translate(${-x * 10}px,${-y * 8}px) scale(${scale})`;
-  secondWord.style.transform = `translate(${x * 14}px,${y * 8}px) scale(${scale})`;
 }
 
 /** Draws the star with fewer pixels if frames keep coming late. */
@@ -144,7 +171,9 @@ function keepUpWithSlowDevices(seconds) {
     return;
   }
   slowFrames += 1;
-  if (slowFrames <= SLOW_FRAMES_ALLOWED || !lowerStarResolution()) return;
+  if (slowFrames <= SLOW_FRAMES_ALLOWED) return;
   slowFrames = 0;
+  lowerInstallerResolution();
+  if (!lowerStarResolution()) return;
   layOutHero();
 }

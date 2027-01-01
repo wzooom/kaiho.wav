@@ -6,7 +6,7 @@
     <title>kaiho.wav</title>
     <meta
       name="claude:search"
-      content="Interactive website prototype for a free library of GarageBand Audio Unit plugins. A liquid chrome star floats over a pixel-blackletter wordmark; visitors hear before-and-after clips of nine plugins, flip each effect on or off, play the instruments on a keyboard, choose presets, tick the plugins to download and spin the star. The page is a pale pixel-dithered gradient with the effect off and floods with flowing color with it on, and a menu switches between four color schemes. Includes the plugin library, a download picker, before-and-after waveforms and Mac install steps. Also a plugin store, landing page, Y2K chrome."
+      content="Interactive website prototype for a free library of GarageBand Audio Unit plugins. A liquid chrome star floats over a pixel-blackletter wordmark; visitors try nine plugins live on the page: pick a sound, flip each effect on or off, turn its controls, choose presets, watch notes being caught, play the instruments on a keyboard, tick the plugins to download and spin the star. The page is a pale pixel-dithered gradient with the effect off and floods with flowing color with it on, and a menu switches between four color schemes. Includes a download picker and Mac install steps. Also a plugin store, landing page, Y2K chrome."
     />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -16,15 +16,15 @@
     <link rel="stylesheet" href="css/base.css" />
     <link rel="stylesheet" href="css/hero.css" />
     <link rel="stylesheet" href="css/player.css" />
-    <link rel="stylesheet" href="css/instrument.css" />
-    <link rel="stylesheet" href="css/library.css" />
+    <link rel="stylesheet" href="css/controls.css" />
+    <link rel="stylesheet" href="css/keyboard.css" />
     <link rel="stylesheet" href="css/picker.css" />
     <link rel="stylesheet" href="css/install.css" />
     <link rel="stylesheet" href="css/cursor.css" />
   </head>
   <body>
+    <canvas id="rings" aria-hidden="true"></canvas>
     <header class="hero" id="top">
-      <canvas class="layer" id="rings" aria-hidden="true"></canvas>
       <h1 class="word" aria-label="kaiho.wav">
         <span aria-hidden="true">kaiho</span>
         <span aria-hidden="true">.wav</span>
@@ -33,29 +33,42 @@
       <nav aria-label="Main">
         <a href="#top">kaiho.wav</a>
         <div class="hues" id="hues" role="radiogroup" aria-label="Page colors"></div>
-        <a href="#library">Library</a>
         <a href="#get">Download</a>
+        <a href="#install">Install</a>
       </nav>
       <p class="pitch">
         Free plugins for the things GarageBand can't do. Press play, then flip the switch.
       </p>
-      <section class="dock" aria-label="Plugin player">
+      <section class="dock" id="library" aria-label="Try the plugins">
         <div class="tabs" id="tabs"></div>
-        <div class="deck">
+        <div class="listen">
+          <label class="try">
+            <span>Try it on</span>
+            <select id="sound"></select>
+          </label>
+          <p id="credit"></p>
+          <label class="volume">
+            Volume
+            <input type="range" id="vol" min="0" max="100" value="50" />
+          </label>
+        </div>
+        <div class="stage">
           <button id="play" aria-pressed="false">
             <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M7 3l24 15L7 33z" /></svg>
             <span>Play</span>
           </button>
           <div class="see">
-            <div id="now"></div>
             <canvas
               id="scope"
               role="img"
-              aria-label="Loudness of the clip, with the effect in front of the original"
+              aria-label="Loudness of the clip. Hollow is the original, and solid is through the plugin."
             ></canvas>
+            <div class="lane">
+              <p id="caught"></p>
+              <canvas id="lane" role="img" aria-label="The notes caught so far"></canvas>
+            </div>
           </div>
           <div class="inst">
-            <div class="set" id="set"></div>
             <div class="kb" id="kb" role="group" aria-label="Keyboard"></div>
             <div class="under">
               <p id="say"></p>
@@ -63,154 +76,130 @@
               <button id="higher">Higher</button>
             </div>
           </div>
-          <div id="demos" role="radiogroup" aria-label="Preset to hear"></div>
           <button id="fx" role="switch" aria-checked="false">
             <i></i>
             <span>Dotto is off</span>
           </button>
         </div>
-        <div id="more"></div>
+        <div class="shape">
+          <div>
+            <h2 id="presetsTitle">Presets</h2>
+            <div id="presets" role="radiogroup" aria-labelledby="presetsTitle"></div>
+          </div>
+          <div id="controls" role="group" aria-labelledby="controlsTitle">
+            <h2 id="controlsTitle">Controls</h2>
+            <button id="opener" aria-expanded="false" aria-controls="set">All controls</button>
+            <div id="set"></div>
+          </div>
+        </div>
+        <div class="words">
+          <p id="about"></p>
+          <p id="version"></p>
+          <button id="add" aria-pressed="false">Add to download</button>
+        </div>
       </section>
     </header>
 
     <main>
-      <section class="band" id="library">
-        <div class="lead">
-          <h2>The library</h2>
-          <p>
-            Drag across a waveform to compare. The untouched sound is on the left, and the same
-            sound through the plugin is on the right.
-          </p>
-        </div>
-        <div id="list"></div>
-        <div class="more">
-          <p>
-            This is a preview, and there is nothing to download yet. You're hearing short clips made
-            with each effect, and the keyboards run the instruments' own sound code in your browser.
-            Presets named after artists are inspired by how they use an effect. The artists haven't
-            made or endorsed them, and we'll rename or remove one if they ask.
-          </p>
-          <p>Songs and samples in the clips, each shortened and played through the plugins:</p>
-          <ul id="songs"></ul>
-        </div>
-      </section>
-
       <section class="band get" id="get">
-        <div class="lead">
-          <h2>Take what you want</h2>
-          <p>
-            Choose any plugins, or all of them. You get one installer with just the ones you chose,
-            put together in your browser.
+        <div class="choose">
+          <h2>Melt your own</h2>
+          <p class="hint">
+            Tick any plugins, or all of them. They melt into one installer with just the ones you
+            chose, put together in your browser.
           </p>
+          <label class="all" for="every">
+            <input type="checkbox" id="every" autocomplete="off" />
+            Select all
+          </label>
+          <div id="picks"></div>
         </div>
-        <label class="all" for="every">
-          <input type="checkbox" id="every" autocomplete="off" />
-          Select all
-        </label>
-        <div id="picks"></div>
-        <div class="take">
+        <div class="result">
+          <canvas id="melt" aria-hidden="true"></canvas>
           <button id="take" aria-disabled="true">Download</button>
           <p id="told" role="status"></p>
         </div>
       </section>
 
       <section class="band dark" id="install">
-        <div class="lead">
+        <div class="intro">
           <h2>Get it into GarageBand</h2>
           <p>
             These plugins come from outside the App Store, so your Mac asks you to approve the
-            installer first.
+            installer first. Tick each step as you go.
           </p>
         </div>
         <ol>
           <li>
-            <svg viewBox="0 0 200 150" aria-hidden="true">
-              <path d="M30 50h50l12 14h78v62H30z" fill="var(--ink)" />
-              <path
-                d="M100 14v50M82 48l18 18 18-18"
-                fill="none"
-                stroke="var(--v0)"
-                stroke-width="10"
-              />
-            </svg>
-            <h3>Open the installer</h3>
+            <h3>
+              <label><input type="checkbox" autocomplete="off" />Open the installer</label>
+            </h3>
             <p>
               Find it in your Downloads folder and open it. If your Mac says it can't check the
               file, click Done.
             </p>
           </li>
           <li>
-            <svg viewBox="0 0 200 150" aria-hidden="true">
-              <path d="M20 26h160v98H20z" fill="none" stroke="var(--ink)" stroke-width="6" />
-              <path d="M20 26h160v20H20z" fill="var(--ink)" />
-              <path d="M36 62h84v8H36zM36 78h110v8H36z" fill="var(--g2)" />
-              <path d="M108 98h60v18h-60z" fill="var(--v0)" />
-              <path
-                d="M146 104l0 30 8-7 6 13 7-3-6-13 11-1z"
-                fill="var(--ink)"
-                stroke="#fff"
-                stroke-width="2"
-              />
-            </svg>
-            <h3>Allow it</h3>
+            <h3>
+              <label><input type="checkbox" autocomplete="off" />Allow it</label>
+            </h3>
             <p>
               Go to System Settings, Privacy &amp; Security, scroll to Security and click Open
-              Anyway. The button stays for about an hour. Then follow the installer.
+              Anyway. The button stays for about an hour. Then follow the installer, which puts the
+              plugins where GarageBand looks for them.
             </p>
           </li>
           <li>
-            <svg viewBox="0 0 200 150" aria-hidden="true">
-              <path
-                d="M24 40h152v26H24zM24 76h152v26H24z"
-                fill="none"
-                stroke="var(--ink)"
-                stroke-width="6"
-              />
-              <path d="M32 48h94v10H32z" fill="var(--ink)" />
-              <path d="M32 84h60v10H32z" fill="var(--v0)" />
-              <path d="M100 14v14M100 114v14" stroke="var(--g2)" stroke-width="6" />
-            </svg>
-            <h3>Load it</h3>
+            <h3>
+              <label><input type="checkbox" autocomplete="off" />Load it on a track</label>
+            </h3>
             <p>
               Select a track and open Smart Controls. Under Plug-ins, click an empty slot and pick
               the plugin from the Audio Units submenu. Easy Chords, Beat Keys, Vowel Chops and
               Sample Keys make their own sound, so they go in the Instrument slot.
             </p>
           </li>
-          <li>
-            <svg viewBox="0 0 200 150" aria-hidden="true">
-              <path d="M44 56h112v42H44z" fill="var(--v0)" stroke="var(--ink)" stroke-width="6" />
-              <path d="M112 62h38v30h-38z" fill="var(--ink)" />
-            </svg>
-            <h3>Can't see it?</h3>
-            <p>
-              In GarageBand, open Settings, then Audio/MIDI, and check that Enable Audio Units is
-              ticked. Then quit GarageBand and open it again.
-            </p>
-          </li>
         </ol>
-        <div class="path">
-          <code id="path">~/Library/Audio/Plug-Ins/Components</code>
-          <button id="copy">Copy path</button>
-        </div>
-        <small
-          >Your plugins go in this folder. To remove one, delete it from there. Only approve
-          installers you downloaded from this site yourself.</small
-        >
+        <p class="stuck">
+          <b>Can't see it?</b> In GarageBand, open Settings, then Audio/MIDI, and check that Enable
+          Audio Units is ticked. Then quit GarageBand and open it again.
+        </p>
+        <small>Only approve installers you downloaded from this site yourself.</small>
+        <details class="manual">
+          <summary>Where the plugins go, if you ever need it</summary>
+          <p>
+            The installer puts everything in this folder by itself, so there's nothing to drag and
+            you can skip this. It's only useful if you want to remove a plugin, which you do by
+            deleting it from here, or if the installer didn't work and you're putting a plugin in
+            place by hand.
+          </p>
+          <div class="path">
+            <code id="path">~/Library/Audio/Plug-Ins/Components</code>
+            <button id="copy">Copy path</button>
+          </div>
+        </details>
+      </section>
+
+      <section class="band sounds">
+        <h3>What you're hearing</h3>
+        <p>
+          This is a preview, and there is nothing to download yet. Every plugin here runs its own
+          real sound code, in your browser. Presets named after artists are inspired by how they use
+          an effect. The artists haven't made or endorsed them, and we'll rename or remove one if
+          they ask.
+        </p>
+        <p>The songs and samples you can try the effects on, each shortened:</p>
+        <ul id="songs"></ul>
       </section>
 
       <section class="band why">
-        <h2>No paywall. No trial. No account.</h2>
+        <h2>Kaihō means liberation</h2>
         <div>
-          <p>Kaihō, written 解放, is Japanese for liberation. That's the idea here.</p>
           <p>
-            A lot of people start making music in GarageBand because it's the one that's already
-            there. Then they hit something it can't do, and the fix is a plugin they have to pay
-            for.
-          </p>
-          <p>
-            Every plugin here is an original, made to fill one of those gaps, free to use in
-            anything you make, with its source code open for anyone to read.
+            Art is for everyone, and it shouldn't be gated behind paywalls. GarageBand comes free on
+            every Mac, but a lot of the sounds people dream of making are locked inside expensive
+            software. Kaiho makes free, open source plugins that liberate music lovers to make
+            anything they can imagine.
           </p>
         </div>
       </section>
@@ -224,8 +213,8 @@
     </footer>
     <canvas id="trail" aria-hidden="true"></canvas>
 
-    <script src="demos.js"></script>
-    <script src="instruments.js"></script>
+    <script src="sounds.js"></script>
+    <script src="plugins.js"></script>
     <script src="downloads.js"></script>
     <script src="pkg.js"></script>
     <script type="module" src="js/main.js"></script>

@@ -1,25 +1,76 @@
-// The two WebGL canvases of the first screen: the background and the chrome star.
-// Positions and sizes come in CSS pixels from the top left. WebGL counts from the bottom left.
+// The two WebGL canvases: the background of the whole page, and the title with the chrome piece on
+// the first screen. Positions and sizes come in CSS pixels from the top left. WebGL counts from the
+// bottom left.
 import { byId } from '../dom.js';
+import { pageEffect } from '../page-effect.js';
+import { drawWord } from './letters.js';
 import { BACKGROUND_SHADER } from './shaders/background.js';
 import { CHROME_STAR_SHADER } from './shaders/chrome-star.js';
-import { createShaderCanvas } from './webgl.js';
+import { TITLE_SHADER } from './shaders/title.js';
+import { createDrawingContext, createShader, createTarget, createTexture } from './webgl.js';
 
 /** The size of one background pixel, in CSS pixels. */
 const BACKGROUND_PIXEL = 4;
 const HIGHEST_RESOLUTION = 1.5;
 const LOWEST_RESOLUTION = 0.5;
 
-const background = createShaderCanvas(byId('rings'), BACKGROUND_SHADER, { transparent: false });
-const star = createShaderCanvas(byId('star'), CHROME_STAR_SHADER, { transparent: true });
-/** Canvas pixels of the star for each CSS pixel. */
-let starResolution = Math.min(devicePixelRatio || 1, HIGHEST_RESOLUTION);
+const hero = byId('top');
+const words = hero.querySelectorAll('.word span');
+const background = createBackground();
+const title = createTitle();
+/** Canvas pixels of the title for each CSS pixel. */
+const titleResolution = Math.min(devicePixelRatio || 1, HIGHEST_RESOLUTION);
+/** The star's own, which goes down on slow devices. */
+let starResolution = titleResolution;
 
-export function resizeStarCanvases(width, height) {
-  byId('rings').width = Math.ceil(width / BACKGROUND_PIXEL);
-  byId('rings').height = Math.ceil(height / BACKGROUND_PIXEL);
-  byId('star').width = width * starResolution;
-  byId('star').height = height * starResolution;
+function createBackground() {
+  const canvas = byId('rings');
+  const gl = createDrawingContext(canvas, { transparent: false });
+  return gl && { canvas, shader: createShader(gl, BACKGROUND_SHADER) };
+}
+
+function createTitle() {
+  const canvas = byId('star');
+  const gl = createDrawingContext(canvas, { transparent: true });
+  if (!gl) return null;
+  hero.classList.add('drawn');
+  // If the browser takes the drawing away, the real words show again.
+  canvas.addEventListener('webglcontextlost', () => hero.classList.remove('drawn'));
+  return {
+    canvas,
+    gl,
+    shader: createShader(gl, TITLE_SHADER),
+    words: [createTexture(gl), createTexture(gl)],
+    starShader: createShader(gl, CHROME_STAR_SHADER),
+    star: createTarget(gl),
+  };
+}
+
+/** Even the same size again would empty a canvas. */
+export function setCanvasSize(canvas, width, height) {
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+}
+
+export function resizeBackground() {
+  if (!background) return;
+  setCanvasSize(
+    background.canvas,
+    Math.ceil(innerWidth / BACKGROUND_PIXEL),
+    Math.ceil(innerHeight / BACKGROUND_PIXEL),
+  );
+}
+
+export function resizeTitle(width, height) {
+  if (!title) return;
+  setCanvasSize(
+    title.canvas,
+    Math.round(width * titleResolution),
+    Math.round(height * titleResolution),
+  );
+  title.star.resize(Math.round(width * starResolution), Math.round(height * starResolution));
+  title.words.forEach((texture, index) => {
+    drawWord(title.gl, texture, words[index], hero, titleResolution);
+  });
 }
 
 /** For slow devices. Returns false if the resolution is already as low as it goes. */
@@ -30,53 +81,107 @@ export function lowerStarResolution() {
 }
 
 export function setStarColors(palette) {
-  background?.setColors('uPaleColors', palette.off.flatMap(colorComponents));
-  background?.setColors('uBrightColors', palette.on.flatMap(colorComponents));
-  star?.setColors('uColors', palette.on.flatMap(colorComponents));
-  star?.setColors('uDarkColor', colorComponents(palette.deep));
+  background?.shader.setColors('uPaleColors', palette.off.flatMap(colorComponents));
+  background?.shader.setColors('uBrightColors', palette.on.flatMap(colorComponents));
+  title?.shader.setColors('uInk', colorComponents(palette.ink));
+  if (title) setChromeColors(title.starShader, palette);
+}
+
+export function setChromeColors(shader, palette) {
+  shader.setColors('uColors', palette.on.flatMap(colorComponents));
+  shader.setColors('uDarkColor', colorComponents(palette.deep));
 }
 
 /** Turns "#rrggbb" into red, green and blue from 0 to 1. */
-const colorComponents = (hex) =>
+export const colorComponents = (hex) =>
   [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
 
-export function drawBackground({ layout, time, beat, beatStrength, flood }) {
-  if (!background) return;
-  background.setPoint(
-    'uCenter',
-    layout.starX / BACKGROUND_PIXEL,
-    (layout.height - layout.starY) / BACKGROUND_PIXEL,
-  );
-  background.setNumber('uRadius', layout.starRadius / BACKGROUND_PIXEL);
-  background.setNumber('uHeight', background.canvas.height);
-  background.setNumber('uTime', time);
-  background.setNumber('uBeat', beat);
-  background.setNumber('uBeatStrength', beatStrength);
-  background.setNumber('uFlood', flood);
-  background.draw();
+/** Sends a shader what js/star/shaders/through-plugin.js needs. */
+export function setEffect(shader, effect) {
+  shader.setNumber('uEffect', effect.kind);
+  shader.setNumber('uStrength', effect.strength);
+  shader.setNumber('uEffectTime', effect.time);
+  shader.setNumber('uDip', effect.dip);
+  shader.setNumber('uLevel', effect.level);
+  shader.setNumber('uStep', effect.step);
 }
 
-export function drawStar({ layout, time, scale, turn, kick, brightness, morph, light }) {
-  if (!star) return;
-  star.setPoint(
+/** Scrolled is how far the first screen has moved up, so the ripples stay around the star. */
+export function drawBackground({ layout, scrolled, time, beat, beatStrength, flood }) {
+  if (!background) return;
+  const { shader } = background;
+  shader.setPoint('uSize', innerWidth, innerHeight);
+  shader.setNumber('uPixel', BACKGROUND_PIXEL);
+  shader.setPoint('uCenter', layout.starX, layout.starY - scrolled);
+  shader.setNumber('uRadius', layout.starRadius);
+  shader.setNumber('uTime', time);
+  shader.setNumber('uBeat', beat);
+  shader.setNumber('uBeatStrength', beatStrength);
+  shader.setNumber('uFlood', flood);
+  setEffect(shader, pageEffect);
+  shader.draw();
+}
+
+export function drawTitle({ layout, time, flood, lean, swell }) {
+  if (!title) return;
+  const { shader } = title;
+  shader.setPoint('uSize', layout.width, layout.height);
+  shader.setNumber('uPixel', 1 / titleResolution);
+  shader.setPoint('uCenter', layout.starX, layout.starY);
+  shader.setNumber('uRadius', layout.starRadius);
+  shader.setNumber('uTime', time);
+  shader.setNumber('uFlood', flood);
+  shader.setPoint('uLean', lean.x, lean.y);
+  shader.setNumber('uSwell', swell);
+  shader.setPoint('uTextStart', layout.text.left, layout.text.top);
+  shader.setPoint('uTextEnd', layout.text.right, layout.text.bottom);
+  shader.setNumber('uTop', layout.menuBottom);
+  shader.setNumber('uBottom', layout.playerTop);
+  shader.setPicture('uFirstWord', 0, title.words[0]);
+  shader.setPicture('uSecondWord', 1, title.words[1]);
+  shader.setPicture('uStar', 2, title.star.texture);
+  setEffect(shader, pageEffect);
+  shader.draw();
+}
+
+/** Draws the chrome piece where drawTitle can find it, so call this first. */
+export function drawStar({
+  layout,
+  time,
+  scale,
+  turn,
+  kick,
+  glitch,
+  brightness,
+  flood,
+  morph,
+  light,
+}) {
+  if (!title) return;
+  const { starShader: shader } = title;
+  shader.setPoint(
     'uCenter',
     layout.starX * starResolution,
     (layout.height - layout.starY) * starResolution,
   );
-  star.setNumber('uRadius', layout.starRadius * scale * starResolution);
-  star.setNumber('uTime', time);
-  star.setNumber('uKick', kick);
-  star.setNumber('uBrightness', brightness);
-  star.setNumber('uFromShape', morph.from);
-  star.setNumber('uToShape', morph.to);
-  star.setNumber('uMorph', morph.amount);
-  star.setMatrix('uRotation', rotationMatrix(turn));
-  star.setPoint('uLight', light.x, light.y);
-  star.draw();
+  shader.setNumber('uRadius', layout.starRadius * scale * starResolution);
+  shader.setNumber('uScale', scale);
+  shader.setNumber('uPixel', 1 / starResolution);
+  shader.setNumber('uTime', time);
+  shader.setNumber('uKick', kick);
+  shader.setNumber('uGlitch', glitch);
+  shader.setNumber('uBrightness', brightness);
+  shader.setNumber('uFlood', flood);
+  shader.setNumber('uFromShape', morph.from);
+  shader.setNumber('uToShape', morph.to);
+  shader.setNumber('uMorph', morph.amount);
+  shader.setMatrix('uRotation', rotationMatrix(turn));
+  shader.setPoint('uLight', light.x, light.y);
+  shader.draw(title.star);
 }
 
 /** Column by column, as WebGL expects. Angles are in radians. */
-function rotationMatrix({ yaw, pitch, roll }) {
+export function rotationMatrix({ yaw, pitch, roll }) {
   const cosYaw = Math.cos(yaw);
   const sinYaw = Math.sin(yaw);
   const cosPitch = Math.cos(pitch);

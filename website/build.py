@@ -8,8 +8,10 @@ import shutil
 import sys
 from pathlib import Path
 
-FILES = ("404.html", "_headers", "demos.js", "instruments.js", "downloads.js", "pkg.js")
-FOLDERS = ("css", "js", "instruments")
+FILES = ("404.html", "_headers", "sounds.js", "plugins.js", "downloads.js", "pkg.js")
+FOLDERS = ("css", "js", "plugins")
+
+KICK = "kick.mp3"  # js/sound/files.js plays it under Dotto
 
 DESCRIPTION = "Free, open-source Audio Units for GarageBand. Hear each one off, then on."
 STAR_ICON = (
@@ -57,21 +59,20 @@ def copy_files(source, out):
 
 def copy_clips(source, out):
     """Copies only the clips the page plays, and returns how many there are."""
-    clips = set(re.findall(r"[\w-]+\.mp3", (source / "demos.js").read_text()))
-    require(clips, "demos.js lists no clips")
+    clips = {sound["file"] for sound in read_value(source / "sounds.js")} | {KICK}
     (out / "audio").mkdir(exist_ok=True)
     for clip in clips:
         shutil.copyfile(source / "audio" / clip, out / "audio" / clip)
     return len(clips)
 
 
-def check_instruments(out):
-    for name in re.findall(r'"file":"([\w-]+)"', (out / "instruments.js").read_text()):
-        check_size(out / "instruments" / f"{name}.wasm")
+def check_plugins(out):
+    for plugin in read_value(out / "plugins.js"):
+        check_size(out / "plugins" / plugin["file"])
 
 
 def read_value(script):
-    """The JSON value a data script assigns, such as `const DEMOS = [...];`."""
+    """The JSON value a data script assigns, such as `const PLUGINS = [...];`."""
     match = re.search(r"const \w+ ?= ?([\[{].*[\]}]);?\s*$", script.read_text(), re.DOTALL)
     require(match, f"{script} is not `const NAME = <JSON>;`")
     return json.loads(match[1])
@@ -79,7 +80,7 @@ def read_value(script):
 
 def check_downloads(out):
     downloads = read_value(out / "downloads.js")
-    plugins = {plugin["name"] for plugin in read_value(out / "demos.js")}
+    plugins = {plugin["name"] for plugin in read_value(out / "plugins.js")}
     require(
         not downloads or set(downloads) == plugins,
         "downloads.js must list every plugin on the page, or none",
@@ -117,7 +118,7 @@ def main():
     copy_files(source, out)
     clip_count = copy_clips(source, out)
     check_scripts(out)
-    check_instruments(out)
+    check_plugins(out)
     check_downloads(out)
     check_file_sizes(out)
     print(clip_count, "clips, ready in", out)

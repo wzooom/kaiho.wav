@@ -1,6 +1,6 @@
 # Generated, third-party, or laid out by hand (tables, notes and workflows).
-website/demos.js
-website/instruments.js
+website/sounds.js
+website/plugins.js
 website/public/
 clips/
 plugins/*/demos.json

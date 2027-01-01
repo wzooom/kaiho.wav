@@ -1,7 +1,12 @@
-/* The install steps, the closing words and the footer. */
+/* The install steps, the credits, the closing words and the footer. */
 
 .dark {
-  background: linear-gradient(120deg, var(--ink) 30%, var(--deep));
+  --line: #fff;
+  --inside: var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 32px 6vw;
+  background: var(--ink);
   color: #fff;
 }
 .dark :focus-visible {
@@ -14,37 +19,76 @@
   font-size: 15px;
 }
 
+.dark h2 {
+  font-size: clamp(56px, 7.4vw, 116px);
+}
+.intro p {
+  max-width: 38ch;
+  margin-top: 24px;
+}
+
 ol {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 32px 28px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-li h3 {
-  margin: 16px 0 12px;
-  font-size: 46px;
+li + li {
+  margin-top: 34px;
 }
-li svg {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4/3;
-  background: #fff;
+#install h3 {
+  font-size: clamp(44px, 5.4vw, 80px);
+}
+#install h3 label {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  min-height: 48px;
+}
+#install input {
+  appearance: none;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  border: 2px solid var(--line);
+}
+#install input:checked {
+  background: linear-gradient(var(--line), var(--line)) center/14px 14px no-repeat;
+}
+#install li p {
+  max-width: 56ch;
+  margin: 10px 0 0 48px;
+}
+.stuck {
+  grid-column: 2;
+  max-width: 60ch;
+  margin-left: 48px;
 }
 
+.dark small,
+.manual {
+  grid-column: 1/-1;
+}
+
+/* Folded away, because the installer does this by itself. */
+.manual {
+  max-width: none;
+  border-top: 1px solid #fff;
+}
+.manual p {
+  max-width: 75ch;
+  margin: 4px 0 18px;
+}
 .path {
   display: flex;
   flex-wrap: wrap;
   gap: 12px 20px;
   align-items: center;
-  margin-top: clamp(32px, 4vw, 56px);
-  padding-top: 24px;
-  border-top: 2px solid #fff;
+  margin-bottom: 8px;
 }
 .path code {
   font:
-    500 clamp(15px, 2vw, 24px)/1.3 ui-monospace,
+    500 clamp(15px, 1.5vw, 18px)/1.3 ui-monospace,
     Menlo,
     monospace;
   overflow-wrap: anywhere;
@@ -65,7 +109,6 @@ li svg {
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   gap: 32px 60px;
   align-items: end;
-  background: linear-gradient(115deg, var(--g3), var(--g2) 50%, var(--g1));
 }
 .why p + p {
   margin-top: 14px;
@@ -77,7 +120,6 @@ footer {
   gap: 6px 28px;
   padding: 20px max(4vw, 16px) 32px;
   border-top: 2px solid var(--ink);
-  background: var(--g1);
   font-size: 15px;
 }
 footer a {
@@ -90,23 +132,37 @@ footer p {
   align-self: center;
 }
 
-@media (max-width: 1000px) {
-  ol {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 640px) {
+@media (max-width: 820px) {
+  .dark,
   .why {
     grid-template-columns: minmax(0, 1fr);
   }
+  .stuck {
+    grid-column: 1;
+    margin-left: 0;
+  }
+  #install li p {
+    margin-left: 0;
+  }
 }
 
-@media (max-width: 460px) {
-  ol {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  li svg {
-    aspect-ratio: 16/9;
-  }
+/* What the sounds on the page are, and who made them. */
+.sounds {
+  padding-bottom: 0;
+  font-size: 15px;
+}
+.sounds h3 {
+  font-size: clamp(36px, 4vw, 56px);
+}
+.sounds > * {
+  max-width: 75ch;
+}
+.sounds > * + * {
+  margin-top: 14px;
+}
+.sounds ul {
+  padding-left: 20px;
+}
+.sounds li + li {
+  margin-top: 6px;
 }

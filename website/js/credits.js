@@ -1,6 +1,7 @@
-import { escapeHtml } from './dom.js';
+// SOUNDS is a global from sounds.js, which mksounds.py generates.
+import { byId, escapeHtml } from './dom.js';
 
-/** Who made the song or samples in a demo, with links to them and to the licence. */
+/** Who made the song or samples in a clip, with links to them and to the licence. */
 export function creditMarkup({ credit, url, licence }) {
   if (!credit || credit.startsWith('Made for')) return 'Made for this site';
   const author = url
@@ -19,4 +20,10 @@ function licenceUrl(licence) {
   }
   if (licence.startsWith('CC0')) return 'https://creativecommons.org/publicdomain/zero/1.0/';
   return '';
+}
+
+/** Everyone whose sounds the page plays, near the bottom of it. */
+export function drawCredits() {
+  const credits = SOUNDS.filter((sound) => sound.url).map(creditMarkup);
+  byId('songs').innerHTML = [...new Set(credits)].map((credit) => `<li>${credit}</li>`).join('');
 }

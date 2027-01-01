@@ -1,8 +1,8 @@
 // Everything the page plays goes through here.
 //
-// Ear safety: nothing plays unasked, the volume opens at half, every start and switch fades, each
-// before-and-after pair is matched in loudness when its clips are made, and a hard ceiling sits in
-// front of the visitor's volume.
+// Ear safety: nothing plays unasked, the volume opens at half, every start and switch fades, an
+// effect is never louder than the clip it is tried on (renderings.js measures it), and a hard
+// ceiling sits in front of the visitor's volume.
 import { isEffectHeard } from '../state.js';
 
 const PEAK_CEILING = 0.6;
@@ -79,16 +79,19 @@ export function setVolume(sliderPosition) {
   audio.output.gain.setTargetAtTime(volumeToGain(volume), audio.context.currentTime, 0.03);
 }
 
-/** Fades to the side of the before-and-after pair that should be heard now. */
+/**
+ * Fades to the sound that should be heard now: the clip, or the clip through the effect. The two
+ * shares change together and always add up to 1.
+ */
 export function crossfadeEffect(fadeSeconds = 0.03) {
   if (!audio) return;
-  const effectHeard = isEffectHeard();
-  fadeGain(audio.withoutEffect.gain, effectHeard ? 0 : 1, fadeSeconds);
-  fadeGain(audio.withEffect.gain, effectHeard ? 1 : 0, fadeSeconds);
+  const amount = isEffectHeard() ? 1 : 0;
+  const now = audio.context.currentTime;
+  fadeGain(audio.withoutEffect.gain, 1 - amount, now, fadeSeconds);
+  fadeGain(audio.withEffect.gain, amount, now, fadeSeconds);
 }
 
-function fadeGain(gain, level, fadeSeconds) {
-  const now = audio.context.currentTime;
+function fadeGain(gain, level, now, fadeSeconds) {
   gain.cancelScheduledValues(now);
   if (fadeSeconds > 0) gain.setTargetAtTime(level, now, fadeSeconds / 3);
   else gain.setValueAtTime(level, now);

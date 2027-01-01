@@ -19,6 +19,13 @@ static Audio testTone(double hz) {
   return sine(hz, kToneSeconds, kRate);
 }
 
+// Ducks all the way down, so that every dip is easy to measure.
+static std::vector<double> fullDepth() {
+  auto params = defaults<Plugin>();
+  params[Plugin::kDepth] = 100;
+  return params;
+}
+
 // Level in a short window around a song position, where 1 is a test tone left alone.
 static double levelAt(const Audio& audio, double beat) {
   static const double untouched = rms(testTone(441));
@@ -29,7 +36,7 @@ static double levelAt(const Audio& audio, double beat) {
 }
 
 static void checkDucksOnEveryBeat(Bench& bench) {
-  const Audio out = run<Plugin>(testTone(441), defaults<Plugin>(), songAtTestTempo());
+  const Audio out = run<Plugin>(testTone(441), fullDepth(), songAtTestTempo());
   double loudestOnBeat = 0;
   double quietestBeforeNext = 1;
   for (int beat = 1; beat < 7; ++beat) {
@@ -56,6 +63,21 @@ static void checkLeavesSoundAlone(Bench& bench) {
                "leaves the sound alone while the song is stopped");
 }
 
+// The website's Depth slider mixes an undipped clip with a fully dipped one.
+static void checkDepthIsAnEvenMix(Bench& bench) {
+  const Audio tone = testTone(441);
+  const Audio full = run<Plugin>(tone, fullDepth(), songAtTestTempo());
+  auto params = fullDepth();
+  params[Plugin::kDepth] = 30;
+  const Audio dipped = run<Plugin>(tone, params, songAtTestTempo());
+  Audio mixed = tone;
+  for (size_t c = 0; c < mixed.size(); ++c) {
+    for (size_t i = 0; i < mixed[c].size(); ++i)
+      mixed[c][i] = 0.7 * tone[c][i] + 0.3 * full[c][i];
+  }
+  bench.expect(largestDifference(dipped, mixed) < 1e-9, "depth mixes evenly from none to full");
+}
+
 static void checkPresetsDoNotClick(Bench& bench) {
   const Audio tone = testTone(110);
   const double plainStep = biggestStep(tone);
@@ -70,7 +92,7 @@ static void checkPresetsDoNotClick(Bench& bench) {
 
 static void checkLowsOnly(Bench& bench) {
   constexpr double kJustAfterBeat = 3.05;
-  auto params = defaults<Plugin>();
+  auto params = fullDepth();
   params[Plugin::kLowsOnly] = 1;
   params[Plugin::kSplit] = 200;
   const Run song = songAtTestTempo();
@@ -88,7 +110,7 @@ static Audio testKicks(double every = kKickEvery) {
 }
 
 static std::vector<double> settingsForMode(int mode) {
-  auto params = defaults<Plugin>();
+  auto params = fullDepth();
   params[Plugin::kMode] = mode;
   return params;
 }
@@ -191,6 +213,7 @@ static void checkIgnoresHats(Bench& bench) {
 static void pluginTests(Bench& bench) {
   checkDucksOnEveryBeat(bench);
   checkLeavesSoundAlone(bench);
+  checkDepthIsAnEvenMix(bench);
   checkPresetsDoNotClick(bench);
   checkLowsOnly(bench);
   checkFollowsKickOnAnotherTrack(bench);

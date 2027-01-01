@@ -49,6 +49,47 @@ int lastChordNote(const DSP& plugin, int index) {
   return 0;
 }
 
+template <class DSP, class = void>
+struct CatchesNotes : std::false_type {};
+template <class DSP>
+struct CatchesNotes<DSP, std::void_t<decltype(std::declval<DSP&>().listener())>> : std::true_type {
+};
+
+enum CaughtField { kStart, kLength, kPitch, kVelocity, kIsHarmony };
+
+// Templates, so that plugins without these notes never have to compile the code for them.
+template <class DSP>
+int countCaught(DSP& plugin) {
+  if constexpr (CatchesNotes<DSP>::value) {
+    plugin.finish(params);
+    return int(plugin.listener().caught().notes.size());
+  }
+  return 0;
+}
+
+template <class DSP>
+double caughtField(DSP& plugin, int index, int field) {
+  if constexpr (CatchesNotes<DSP>::value) {
+    const auto& notes = plugin.listener().caught().notes;
+    if (index < 0 || index >= int(notes.size()))
+      return 0;
+    const auto& note = notes[index];
+    switch (field) {
+      case kStart:
+        return note.start;
+      case kLength:
+        return note.length;
+      case kPitch:
+        return note.pitch;
+      case kVelocity:
+        return note.velocity / double(kMaxNote);
+      case kIsHarmony:
+        return note.isHarmony;
+    }
+  }
+  return 0;
+}
+
 }  // namespace
 
 extern "C" {
@@ -114,6 +155,17 @@ float* EXPORT(output)(int channel) {
 // there are.
 int EXPORT(chordNote)(int index) {
   return lastChordNote(dsp, index);
+}
+
+// For a plugin that turns sound into notes. Works out everything heard so far, with the settings as
+// they are now, and returns how many notes there are. Slow, so never on the audio thread.
+int EXPORT(catchNotes)() {
+  return countCaught(dsp);
+}
+
+// `field` is a CaughtField. Times are in beats of the song, and velocity is from 0 to 1.
+double EXPORT(caughtNote)(int index, int field) {
+  return caughtField(dsp, index, field);
 }
 
 double EXPORT(playhead)() {

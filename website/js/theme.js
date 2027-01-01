@@ -8,7 +8,6 @@ import { isGlowing } from './sound/instrument.js';
 import { isPlaying } from './sound/player.js';
 import { setStarColors } from './star/star-renderer.js';
 import { currentPalette, isInstrumentChosen, state } from './state.js';
-import { drawLibraryWaveforms } from './waveforms.js';
 
 export function drawPaletteMenu() {
   byId('hues').innerHTML = PALETTES.map(
@@ -44,5 +43,4 @@ export function applyPalette() {
 
   updateCursors(palette.ink, bright ? palette.vivid[0] : '#fff');
   setStarColors(palette);
-  drawLibraryWaveforms();
 }

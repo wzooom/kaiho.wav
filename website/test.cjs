@@ -3,6 +3,7 @@
 // Needs: npm install playwright && npx playwright install chromium
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const { checkPicker } = require('./test-picker.cjs');
+const { checkVisuals } = require('./test-visuals.cjs');
 
 const url = process.argv[2] || 'http://localhost:8080/';
 
@@ -37,6 +38,8 @@ const SILENT_PEAK = 1e-4;
 const LONGEST_HOLD_MS = 20000;
 /** Quieter than this on average means that nothing is really playing. */
 const AUDIBLE_AVERAGE = 0.01;
+/** An effect may measure this much louder over a part of the loop. Over a whole one it isn't. */
+const LOUDER_ALLOWED = 1.25;
 
 const failures = [];
 
@@ -141,11 +144,225 @@ async function checkSound(browser) {
   await page.close();
 }
 
+/** Each effect runs its real sound code, and is heard and safe with its controls at the extremes. */
+async function checkEveryEffect(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  const effects = await page.evaluate(() =>
+    PLUGINS.flatMap(({ name, type }, index) => (type === 'effect' ? [{ name, index }] : [])),
+  );
+  await page.fill('#vol', '100');
+  for (const { name, index } of effects) {
+    await page.click(`[data-p="${index}"]`);
+    if (!(await isPlaying(page))) await page.click('#play');
+    await page.waitForFunction(() => document.getElementById('play').innerText.includes('Stop'));
+    await page.waitForTimeout(700);
+    const off = await listen(page, 3000);
+    await choosePresetNumber(page, 1);
+    const isOn = await page.getAttribute('#fx', 'aria-checked');
+    check(isOn === 'true', `choosing a preset turns ${name} on`);
+    await page.waitForTimeout(900);
+    const on = await listen(page, 3000);
+    check(on.average > AUDIBLE_AVERAGE, `${name} is heard`);
+    check(on.average < off.average * LOUDER_ALLOWED, `${name} is not louder than the clip`);
+    await checkDraggingEveryControl(page, name);
+    await page.click('#fx');
+  }
+  await page.close();
+}
+
+/** Runs every slider to both ends as quickly as a visitor could, and every list to its end. */
+async function checkDraggingEveryControl(page, name) {
+  if (await page.isVisible('#opener')) {
+    const isOpen = (await page.getAttribute('#opener', 'aria-expanded')) === 'true';
+    if (!isOpen) await page.click('#opener');
+  }
+  const dragging = page.evaluate(async () => {
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+    for (const input of document.querySelectorAll('#set input, #set select')) {
+      const change = () => input.dispatchEvent(new Event('input', { bubbles: true }));
+      if (input.type === 'checkbox') {
+        input.click();
+      } else {
+        const last = input.tagName === 'SELECT' ? input.options.length - 1 : 1000;
+        for (const part of [0, 0.3, 0.7, 1, 0.5, 0, 1]) {
+          input.value = Math.round(part * last);
+          change();
+          await pause();
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  });
+  const count = await page.$$eval('#set input, #set select', (inputs) => inputs.length);
+  const { peak } = await listen(page, count * 480 + 500);
+  await dragging;
+  check(peak <= LOUDEST_PEAK, `${name} is safe while its controls are dragged, ${peak.toFixed(2)}`);
+}
+
+/** Also while the sound is still loading. */
+const isPlaying = async (page) => (await page.textContent('#play')).trim() !== 'Play';
+
+const choosePresetNumber = (page, place) =>
+  page
+    .locator('#presets label')
+    .nth(place)
+    .click({ position: { x: 20, y: 10 } });
+
+/** On every screen, the things to click are in the same places for every plugin. */
+async function checkSamePlaces(browser, viewport) {
+  const page = await openPage(browser, viewport);
+  const places = [];
+  for (const index of [0, 1, 3, 6]) {
+    await page.click(`[data-p="${index}"]`);
+    places.push(
+      await page.evaluate(() =>
+        ['#sound', '#play', '#fx', '#presets', '#controls']
+          .map((control) =>
+            Math.round(document.querySelector(control).getBoundingClientRect().left),
+          )
+          .join(),
+      ),
+    );
+  }
+  const isSame = new Set(places).size === 1;
+  check(isSame, `every plugin has the same layout at ${viewport.width} pixels ${places}`);
+  await page.close();
+}
+
+/** Ear safety: turning a control back must not leave the level meant for where it was. */
+async function checkTurningBack(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  await page.click('[data-p="6"]');
+  await page.selectOption('#sound', { label: 'Humming, a little off the beat' });
+  await page.click('#play');
+  await page.waitForTimeout(3000);
+  const levels = await page.evaluate(async () => {
+    const { loadPluginNode } = await import('./js/sound/plugin-node.js');
+    const { level } = await loadPluginNode();
+    const mix = [...document.querySelectorAll('#set label')]
+      .find((label) => label.innerText.startsWith('Mix'))
+      .querySelector('input');
+    const before = level.gain.value;
+    let highest = 0;
+    for (const value of [0, 1000]) {
+      mix.value = value;
+      mix.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    for (let time = 0; time < 50; time++) {
+      highest = Math.max(highest, level.gain.value);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    return { before, highest };
+  });
+  const { before, highest } = levels;
+  check(
+    highest <= Math.max(1, before),
+    `turning a knob back is never louder, ${highest.toFixed(2)}`,
+  );
+  await page.close();
+}
+
+/** Ear safety: the level must come down during a long drag, not only once it ends. */
+async function checkLongDrag(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  await page.click('#tabs button:has-text("Robot Choir")');
+  await page.selectOption('#sound', { label: 'Humming, a little off the beat' });
+  await page.click('#play');
+  await page.waitForTimeout(3000);
+  const { level, trim } = await page.evaluate(async () => {
+    // Like a slow computer, where every rendering is out of date by the time it is done.
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (job) {
+      setTimeout(() => postMessage.call(this, job), 100);
+    };
+    const { loadPluginNode } = await import('./js/sound/plugin-node.js');
+    const { currentRendering } = await import('./js/sound/renderings.js');
+    const { level } = await loadPluginNode();
+    const mix = [...document.querySelectorAll('#set label')]
+      .find((label) => label.innerText.startsWith('Mix'))
+      .querySelector('input');
+    const turnTo = (part) => {
+      mix.value = mix.max * part;
+      mix.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    turnTo(0);
+    await wait(1500);
+    // To the top, then never the same twice, so that it never settles.
+    for (let step = 0; step <= 200; step++) {
+      turnTo(step < 100 ? step / 100 : 1 - (step - 100) / 1000);
+      await wait(12);
+    }
+    return { level: level.gain.value, trim: currentRendering().trim };
+  });
+  const words = `the level follows during a long drag, ${level.toFixed(2)} for ${trim.toFixed(2)}`;
+  check(trim < 0.95 && level < trim + 0.05, words);
+  await page.close();
+}
+
+/** Every plugin has several controls and presets, and the preset can be put back after a change. */
+async function checkControls(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  const plugins = await page.evaluate(() => PLUGINS.map(({ name }) => name));
+  for (const [index, name] of plugins.entries()) {
+    await page.click(`[data-p="${index}"]`);
+    const shown = await page.locator('#set label:visible').count();
+    const presets = await page.locator('#presets label').count();
+    check(shown === 6 && presets >= 4, `${name} has ${shown} controls and ${presets} presets`);
+  }
+
+  await page.click('[data-p="0"]');
+  const depth = () => page.locator('#set output').first().textContent();
+  const before = await depth();
+  await page.locator('#set input[type=range]').first().fill('1000');
+  check((await depth()) === '100%', 'a control shows its value');
+  const mark = () => page.locator('#presets label:has(:checked) i').textContent();
+  check((await mark()) === 'changed', 'a changed preset says so');
+  await choosePresetNumber(page, 0);
+  check((await depth()) === before && (await mark()) === '', 'a preset can be put back');
+  await page.close();
+}
+
+/** The notes show up as the clip plays, and the harmony doubles them. */
+async function checkCatchingNotes(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  const caught = async () => parseInt(await page.textContent('#caught'), 10) || 0;
+  await page.click('[data-p="8"]');
+  check((await caught()) === 0, 'no notes are caught before playing');
+  await page.click('#play');
+  await page.waitForTimeout(3000);
+  const early = await caught();
+  await page.waitForTimeout(3000);
+  const late = await caught();
+  check(early > 0 && late > early, `notes appear as they are caught, ${early} then ${late}`);
+  await page.locator('#set select').first().selectOption({ index: 1 });
+  await page.waitForTimeout(1000);
+  check((await caught()) >= late * 2, 'a harmony adds a note to each one');
+  await page.close();
+}
+
+/** Without workers, the page works the effects out by itself. */
+async function checkWithoutWorkers(browser) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await page.addInitScript(() => {
+    delete window.Worker;
+  });
+  await page.goto(url);
+  await page.click('#play');
+  await page.waitForTimeout(2500);
+  check(
+    (await page.textContent('#play')).trim() === 'Stop',
+    'an effect plays in a browser without workers',
+  );
+  await page.close();
+}
+
 /** Plays each instrument's first example, then all the keys at once, in its own page. */
 async function checkEveryInstrument(browser) {
   const page = await openPage(browser, { width: 1200, height: 800 });
   const instruments = await page.evaluate(() =>
-    DEMOS.flatMap(({ name, type }, index) => (type === 'instrument' ? [{ name, index }] : [])),
+    PLUGINS.flatMap(({ name, type }, index) => (type === 'instrument' ? [{ name, index }] : [])),
   );
   await page.close();
   await Promise.all(instruments.map((instrument) => checkInstrument(browser, instrument)));
@@ -212,11 +429,11 @@ async function checkChangingPresetWhilePlaying(browser) {
   await page.evaluate(() => {
     window.messages = [];
   });
-  await page.click('label[for="d2"]');
+  await choosePresetNumber(page, 2);
   await page.waitForTimeout(1000);
   const { messages, bpm } = await page.evaluate(() => ({
     messages: window.messages,
-    bpm: DEMOS[3].demos[2].bpm,
+    bpm: PLUGINS[3].tunes.find(({ preset }) => preset === PLUGINS[3].presets[2].name).bpm,
   }));
   const tempo = messages.find((message) => message.type === 'transport');
   check(tempo?.bpm === bpm, "a preset sets the example's tempo");
@@ -239,7 +456,7 @@ async function checkMovingTheKeyboard(browser) {
   const [first, label] = [await firstKey(), await page.textContent('#kb button span')];
   check(first === '72' && label === 'Fill', 'a phone can reach the higher keys');
   await page.click('[data-p="5"]');
-  check((await firstKey()) === '48', 'the keyboard starts at the lowest notes of the preset');
+  check((await firstKey()) === '48', 'the keyboard starts at the lowest notes of the tune');
 
   const playLabel = async () => (await page.textContent('#play')).trim();
   const playExample = async () => {
@@ -273,12 +490,12 @@ async function checkChangingPluginWhileLoading(browser) {
   const page = await openPage(browser, { width: 1200, height: 800 });
   const requested = [];
   page.on('request', (request) => requested.push(request.url()));
-  const release = await holdRequests(page, '**/audio/dotto-*.mp3');
+  const release = await holdRequests(page, '**/audio/supersaw.mp3');
   await page.click('#play');
   await page.click('[data-p="2"]');
   release();
   await page.waitForTimeout(2000);
-  const isRightClip = requested.some((address) => address.includes('/audio/halfspeed-'));
+  const isRightClip = requested.some((address) => address.includes('/audio/beat.mp3'));
   check(isRightClip, 'changing plugin while a clip loads plays the new clip');
   await page.close();
 }
@@ -314,12 +531,10 @@ async function checkNoLateNote(browser) {
 
 async function checkSoundFilesLoad(page) {
   const { count, missing } = await page.evaluate(async () => {
-    const demos = DEMOS.flatMap((plugin) => plugin.demos);
-    const clips = demos.flatMap((demo) => [demo.on, demo.off]).filter((clip) => clip?.f);
-    const instruments = Object.values(INSTRUMENTS);
     const files = [
-      ...new Set(clips.map((clip) => `audio/${clip.f}`)),
-      ...instruments.map((instrument) => `instruments/${instrument.file}.wasm`),
+      'audio/kick.mp3',
+      ...SOUNDS.map(({ file }) => `audio/${file}`),
+      ...PLUGINS.map(({ file }) => `plugins/${file}`),
     ];
     const isMissing = await Promise.all(files.map(async (file) => !(await fetch(file)).ok));
     return { count: files.length, missing: files.filter((_, index) => isMissing[index]) };
@@ -397,12 +612,18 @@ async function checkEveryControlHasACursor(page, where) {
 
 async function main() {
   const browser = await chromium.launch(BROWSER_OPTIONS);
+  // A few at a time, because drawing the page is slow without a graphics card.
+  await Promise.all(SCREENS.map((screen) => checkFits(browser, screen)));
+  await Promise.all(SCREENS.map((screen) => checkSamePlaces(browser, screen)));
   await Promise.all([
-    ...SCREENS.map((screen) => checkFits(browser, screen)),
     checkComingBackToAnInstrument(browser),
     checkChangingPluginWhileLoading(browser),
     checkChangingPresetWhilePlaying(browser),
     checkMovingTheKeyboard(browser),
+    checkControls(browser),
+    checkWithoutWorkers(browser),
+  ]);
+  await Promise.all([
     checkNoLateNote(browser),
     checkKeyWhilePlayLoads(browser),
     checkCursors(browser),
@@ -410,7 +631,12 @@ async function main() {
   ]);
   // Apart from the rest, because sound breaks up when the computer is too busy.
   await Promise.all([checkSound(browser), checkNotesEnd(browser)]);
+  await checkTurningBack(browser);
+  await checkLongDrag(browser);
+  await checkEveryEffect(browser);
+  await checkCatchingNotes(browser);
   await checkEveryInstrument(browser);
+  await checkVisuals(browser, url, check);
   await browser.close();
   if (failures.length) {
     console.log(failures.length, 'problems');

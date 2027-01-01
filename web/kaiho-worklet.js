@@ -6,8 +6,11 @@
 //   node.port.postMessage({ type: 'on', note: 60, vel: 0.8 });
 //
 // In:  on {note, vel?, time?}, off {note, time?}, param {index, value}, preset {index}, panic,
-//      transport {bpm, beat, playing}. time is ctx.currentTime seconds; without it, now.
+//      transport {bpm, beat, playing}, start {values, bpm, time}, sleep {time}.
+//      time is ctx.currentTime seconds; without it, now.
 //      preset leaves the params marked mine (key, scale) as they are, like the plugin does.
+//      start forgets every sound so far, sets all the params, and plays the song from beat 0 at
+//      time. sleep goes silent at time and costs nothing until the next start.
 // Out: ready {name, version, instrument, params, presets, ...}; params {values} after a preset;
 //      chord {key, notes} with the notes a key press really played, for plugins that make chords.
 
@@ -48,6 +51,8 @@ class KaihoPlugin extends AudioWorkletProcessor {
 
     this.info = readInfo(module);
     this.queue = []; // notes still to be played, in time order
+    this.songStart = null; // { bpm, frame } of a song that is about to start
+    this.sleepFrame = Infinity; // when to stop working, until the next start
     this.port.onmessage = ({ data }) => this.receive(data);
     this.port.postMessage({ type: 'ready', ...this.info });
   }
@@ -71,6 +76,12 @@ class KaihoPlugin extends AudioWorkletProcessor {
       case 'transport':
         this.plugin.setTransport(message.bpm, message.beat, message.playing ? 1 : 0);
         break;
+      case 'start':
+        this.startSong(message);
+        break;
+      case 'sleep':
+        this.sleepFrame = (message.time ?? 0) * sampleRate;
+        break;
     }
   }
 
@@ -81,6 +92,15 @@ class KaihoPlugin extends AudioWorkletProcessor {
     this.queue.splice(place, 0, { frame, isOn: type === 'on', note, vel: vel ?? DEFAULT_VELOCITY });
   }
 
+  startSong({ values, bpm, time = 0 }) {
+    this.queue = [];
+    this.plugin.init(sampleRate);
+    values.forEach((value, index) => this.plugin.setParam(index, value));
+    this.plugin.setTransport(bpm, 0, 0);
+    this.songStart = { bpm, frame: Math.round(time * sampleRate) };
+    this.sleepFrame = Infinity;
+  }
+
   choosePreset(index) {
     this.plugin.choosePreset(index);
     const values = this.info.params.map((_, i) => this.plugin.getParam(i));
@@ -88,13 +108,24 @@ class KaihoPlugin extends AudioWorkletProcessor {
   }
 
   process([input], [output]) {
+    if (currentFrame >= this.sleepFrame) return true;
     const frames = output[0].length;
+    this.rollSong(frames);
     const pressedKey = this.sendNotes(frames);
     this.copyInput(input, frames);
     this.plugin.process(frames);
     output.forEach((channel, i) => channel.set(this.samplesAt(this.plugin.output(i), frames)));
     if (pressedKey !== null) this.reportChord(pressedKey);
     return true;
+  }
+
+  // Sets the song going in the block where it starts.
+  rollSong(frames) {
+    if (!this.songStart || this.songStart.frame >= currentFrame + frames) return;
+    const { bpm, frame } = this.songStart;
+    const beat = ((currentFrame - frame) / sampleRate) * (bpm / 60);
+    this.plugin.setTransport(bpm, Math.max(0, beat), 1);
+    this.songStart = null;
   }
 
   // Hands over the notes due in this block. Returns the last key pressed, or null.
