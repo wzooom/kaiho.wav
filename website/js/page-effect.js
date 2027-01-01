@@ -3,11 +3,14 @@
 import { loudestPeak } from './demo-info.js';
 import { mix } from './math.js';
 
-/** The kind is a number in through-plugin.js. A plugin that is not listed only adds colour. */
+/**
+ * The kind is a number in through-plugin.js. A plugin that is not listed only adds colour. The
+ * chrome piece breaks into rows for a moment on loud beats, unless the plugin is a smooth one.
+ */
 const PAGE_EFFECTS = {
   Dotto: { kind: 1, speed: 1 },
-  'Half Speed': { kind: 2, speed: 0.5 },
-  Slowed: { kind: 3, speed: 0.8 },
+  'Half Speed': { kind: 2, speed: 0.5, isSmooth: true },
+  Slowed: { kind: 3, speed: 0.8, isSmooth: true },
   'Robot Choir': { kind: 4, speed: 1 },
   'Note Catcher': { kind: 5, speed: 1 },
   'Easy Chords': { kind: 6, speed: 1 },
@@ -49,6 +52,7 @@ export function movePageEffect({
   isBright,
   isPlaying,
   demo,
+  depth,
   position,
   loudness,
 }) {
@@ -71,11 +75,11 @@ export function movePageEffect({
   pageEffect.step = position * demo.beats * STEPS_PER_BEAT;
   const levelSpeed = loudness > pageEffect.level ? ATTACK_PER_SECOND : RELEASE_PER_SECOND;
   pageEffect.level += (loudness - pageEffect.level) * Math.min(1, seconds * levelSpeed);
-  const dipChange = dipAt(demo, position) - pageEffect.dip;
+  const dipChange = dipAt(demo, position) * depth - pageEffect.dip;
   pageEffect.dip += dipChange * Math.min(1, seconds * ATTACK_PER_SECOND);
 }
 
-/** How far the plugin turns the clip down at a position in its loop, from 0 to 1. */
+/** How far the plugin turns the clip down at a position in its loop, at full depth, 0 to 1. */
 function dipAt(demo, position) {
   if (!demo.off) return 0;
   const depths = dipDepths(demo);

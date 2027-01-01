@@ -5,7 +5,7 @@
   display: none;
 }
 .dock.plays .see,
-.dock.plays #fx {
+.dock.plays .effect {
   display: none;
 }
 .dock.plays .inst {

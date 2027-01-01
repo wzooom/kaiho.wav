@@ -143,7 +143,18 @@ export function drawTitle({ layout, time, flood, lean, swell }) {
 }
 
 /** Draws the chrome piece where drawTitle can find it, so call this first. */
-export function drawStar({ layout, time, scale, turn, kick, brightness, flood, morph, light }) {
+export function drawStar({
+  layout,
+  time,
+  scale,
+  turn,
+  kick,
+  glitch,
+  brightness,
+  flood,
+  morph,
+  light,
+}) {
   if (!title) return;
   const { starShader: shader } = title;
   shader.setPoint(
@@ -156,6 +167,7 @@ export function drawStar({ layout, time, scale, turn, kick, brightness, flood, m
   shader.setNumber('uPixel', 1 / starResolution);
   shader.setNumber('uTime', time);
   shader.setNumber('uKick', kick);
+  shader.setNumber('uGlitch', glitch);
   shader.setNumber('uBrightness', brightness);
   shader.setNumber('uFlood', flood);
   shader.setNumber('uFromShape', morph.from);

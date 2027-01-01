@@ -18,6 +18,9 @@ HIGHEST_GAIN = 2.8
 PLUGIN_KEYS = ("name", "type", "version", "tagline", "description")
 DEMO_KEYS = ("preset", "about", "title", "bpm", "beats", "credit", "licence", "url")
 SIDES = ("on", "off")
+# A demo that can be turned up and down also has a clip with the effect at full depth. The page
+# mixes that one with the off clip, so it doesn't need the one at the preset's own depth.
+FULL_DEPTH_KEYS = {"on": "full", "onPeaks": "fullPeaks", "depth": "amount"}
 PLUGINS_FOLDER = Path(__file__).resolve().parent.parent / "plugins"
 
 
@@ -28,6 +31,13 @@ def measure_levels(path):
     mean = float(re.search(r"mean_volume: (-?[\d.]+)", report)[1])
     peak = float(re.search(r"max_volume: (-?[\d.]+)", report)[1])
     return mean, peak
+
+
+def at_full_depth(demo):
+    """The same demo with its clip at full depth, if it has one."""
+    if "full" not in demo:
+        return demo
+    return demo | {key: demo[source] for key, source in FULL_DEPTH_KEYS.items()}
 
 
 def clip_files(demo):
@@ -46,6 +56,8 @@ def matching_gain(files, levels):
 def describe_demo(demo, levels):
     """What the page needs. Each side has f, the file; g, its gain; and p, the peaks to draw."""
     description = {key: demo[key] for key in DEMO_KEYS}
+    if "depth" in demo:
+        description["depth"] = demo["depth"]
     gain = matching_gain(clip_files(demo), levels)
     for side in SIDES:
         if demo.get(side):
@@ -89,6 +101,8 @@ def main():
     folder, output = map(Path, sys.argv[1:3])
     plugins = json.loads((folder / "data.json").read_text())
     effects = [entry for entry in plugins if entry["plugin"]["type"] == "effect"]
+    for entry in effects:
+        entry["demos"] = [at_full_depth(demo) for demo in entry["demos"]]
     demos = [demo for entry in effects for demo in entry["demos"]]
     files = sorted({file for demo in demos for file in clip_files(demo)})
     with ThreadPoolExecutor(4) as pool:

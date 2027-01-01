@@ -5,7 +5,7 @@
 import { clamp } from './math.js';
 import { PALETTES } from './palettes.js';
 import { pickedNames, restorePicks } from './picker.js';
-import { state } from './state.js';
+import { hasDepth, presetDepth, state } from './state.js';
 
 const PALETTE_KEY = 'hue';
 
@@ -16,6 +16,7 @@ const describeChoices = () => ({
   d: state.demoIndexes,
   c: state.paletteIndex,
   k: pickedNames(),
+  a: state.depth,
 });
 
 export function saveChoices() {
@@ -57,6 +58,7 @@ export function restoreChoices(saved) {
   state.pluginIndex = toIndex(saved.p, DEMOS);
   state.effectOn = Boolean(saved.on);
   state.demoIndexes = saved.d.map((index, plugin) => toIndex(index, DEMOS[plugin].demos));
+  state.depth = hasDepth() ? (Number.isFinite(saved.a) ? clamp(saved.a, 0, 1) : presetDepth()) : 1;
   if (saved.c != null) state.paletteIndex = toIndex(saved.c, PALETTES);
 }
 

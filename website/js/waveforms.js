@@ -3,7 +3,7 @@ import { loudestPeak, loudnessAt } from './demo-info.js';
 import { byId, prepareCanvas } from './dom.js';
 import { drawLibraryName } from './library-names.js';
 import { clamp } from './math.js';
-import { currentDemo, currentPalette, isEffectHeard } from './state.js';
+import { currentDemo, currentPalette, effectAmount, isEffectHeard } from './state.js';
 
 const LIBRARY_BAR_SPACING = 7;
 /** Room above the library waveforms for their labels. */
@@ -69,7 +69,8 @@ function drawLibraryWaveform(canvas, demo, position) {
   for (let bar = 0; bar < barCount; bar++) {
     const x = bar * LIBRARY_BAR_SPACING;
     const withEffect = x > split;
-    const loudness = loudnessAt(demo, withEffect, bar / barCount) / loudestPeak(demo);
+    const amount = withEffect ? (demo.depth ?? 1) : 0;
+    const loudness = loudnessAt(demo, amount, bar / barCount) / loudestPeak(demo);
     const barHeight = Math.max(4, loudness * tallestBar);
     const top = middle - barHeight / 2;
     if (withEffect) context.fillRect(x, top, 5, barHeight);
@@ -100,8 +101,8 @@ export function drawScope(position) {
   const showOriginal = effectHeard && demo.off;
   const { ink, vivid } = currentPalette();
 
-  const barHeight = (withEffect, x) =>
-    (loudnessAt(demo, withEffect, x / width) / loudestPeak(demo)) * (height - 3);
+  const barHeight = (amount, x) =>
+    (loudnessAt(demo, amount, x / width) / loudestPeak(demo)) * (height - 3);
   const drawBar = (x, tall, color) => {
     context.fillStyle = color;
     context.fillRect(x, height - tall, 3, tall);
@@ -112,8 +113,8 @@ export function drawScope(position) {
   effectColor.addColorStop(1, vivid[1]);
   const clipColor = effectHeard ? effectColor : EFFECT_OFF_COLOR;
   for (let x = 0; x < width; x += SCOPE_BAR_SPACING) {
-    if (showOriginal) drawBar(x, barHeight(false, x), ORIGINAL_CLIP_COLOR);
-    drawBar(x, Math.max(3, barHeight(effectHeard, x)), clipColor);
+    if (showOriginal) drawBar(x, barHeight(0, x), ORIGINAL_CLIP_COLOR);
+    drawBar(x, Math.max(3, barHeight(effectAmount(), x)), clipColor);
   }
 
   context.fillStyle = ink;

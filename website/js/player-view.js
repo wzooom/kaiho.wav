@@ -1,7 +1,14 @@
 // Draws the player: the tabs, what is playing, the switch and the list of presets.
 import { creditMarkup } from './credits.js';
 import { byId, escapeHtml } from './dom.js';
-import { currentDemo, currentPlugin, isEffectHeard, isInstrumentChosen, state } from './state.js';
+import {
+  currentDemo,
+  currentPlugin,
+  hasDepth,
+  isEffectHeard,
+  isInstrumentChosen,
+  state,
+} from './state.js';
 import { applyPalette } from './theme.js';
 
 /** Keeps part of the preset above in view, to show that the list scrolls. */
@@ -23,6 +30,7 @@ export function showPlayer() {
   applyPalette();
   showChosenTab();
   showSwitch();
+  showDepth();
   showNowPlaying(currentDemo());
   showPresets();
 }
@@ -42,6 +50,14 @@ function showSwitch() {
   button.querySelector('span').textContent = isInstrumentChosen()
     ? 'Always on'
     : `${currentPlugin().name} is ${state.effectOn ? 'on' : 'off'}`;
+}
+
+export function showDepth() {
+  byId('dip').hidden = !hasDepth();
+  const percent = Math.round(state.depth * 100);
+  byId('depth').value = percent;
+  byId('depth').setAttribute('aria-valuetext', `${percent}%`);
+  byId('dip').querySelector('output').textContent = `${percent}%`;
 }
 
 function showNowPlaying(demo) {

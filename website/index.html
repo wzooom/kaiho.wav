@@ -64,10 +64,17 @@
             </div>
           </div>
           <div id="demos" role="radiogroup" aria-label="Preset to hear"></div>
-          <button id="fx" role="switch" aria-checked="false">
-            <i></i>
-            <span>Dotto is off</span>
-          </button>
+          <div class="effect">
+            <button id="fx" role="switch" aria-checked="false">
+              <i></i>
+              <span>Dotto is off</span>
+            </button>
+            <label id="dip" title="How far the sound drops on each kick. 100% is silence.">
+              <span>Dip depth</span>
+              <output for="depth" aria-live="off">70%</output>
+              <input type="range" id="depth" aria-label="Dip depth" min="0" max="100" value="70" />
+            </label>
+          </div>
         </div>
         <div id="more"></div>
       </section>
@@ -137,7 +144,8 @@
             </h3>
             <p>
               Go to System Settings, Privacy &amp; Security, scroll to Security and click Open
-              Anyway. The button stays for about an hour. Then follow the installer.
+              Anyway. The button stays for about an hour. Then follow the installer, which puts the
+              plugins where GarageBand looks for them.
             </p>
           </li>
           <li>
@@ -155,27 +163,30 @@
           <b>Can't see it?</b> In GarageBand, open Settings, then Audio/MIDI, and check that Enable
           Audio Units is ticked. Then quit GarageBand and open it again.
         </p>
-        <div class="path">
-          <code id="path">~/Library/Audio/Plug-Ins/Components</code>
-          <button id="copy">Copy path</button>
-        </div>
-        <small
-          >Your plugins go in this folder. To remove one, delete it from there. Only approve
-          installers you downloaded from this site yourself.</small
-        >
+        <small>Only approve installers you downloaded from this site yourself.</small>
+        <details class="manual">
+          <summary>Where the plugins go, if you ever need it</summary>
+          <p>
+            The installer puts everything in this folder by itself, so there's nothing to drag and
+            you can skip this. It's only useful if you want to remove a plugin, which you do by
+            deleting it from here, or if the installer didn't work and you're putting a plugin in
+            place by hand.
+          </p>
+          <div class="path">
+            <code id="path">~/Library/Audio/Plug-Ins/Components</code>
+            <button id="copy">Copy path</button>
+          </div>
+        </details>
       </section>
 
       <section class="band why">
         <h2>Kaihō means liberation</h2>
         <div>
           <p>
-            A lot of people start making music in GarageBand because it's the one that's already
-            there. Then they hit something it can't do, and the fix is a plugin they have to pay
-            for.
-          </p>
-          <p>
-            Every plugin here is an original, made to fill one of those gaps, free to use in
-            anything you make, with its source code open for anyone to read.
+            Art is for everyone, and it shouldn't be gated behind paywalls. GarageBand comes free on
+            every Mac, but a lot of the sounds people dream of making are locked inside expensive
+            software. Kaiho makes free, open source plugins that liberate music lovers to make
+            anything they can imagine.
           </p>
         </div>
       </section>

@@ -14,6 +14,7 @@ uniform vec2 uCenter;     // in pixels
 uniform float uRadius;    // in pixels
 uniform float uTime;      // seconds
 uniform float uKick;      // how hard the shape is being kicked, 0 to 1
+uniform float uGlitch;    // how far its rows jump apart, 0 to 1
 uniform float uBrightness; // 0 with the effect off, 1 with it on
 uniform float uFromShape;
 uniform float uToShape;
@@ -52,7 +53,7 @@ ${CHROME}
 float glitchShift(float height) {
   float row = floor(height * 13.0);
   float random = fract(sin(row * 91.7 + floor(uTime * 18.0)) * 4375.5);
-  return (random - 0.5) * step(0.72, random) * uKick * uBrightness * 0.42;
+  return (random - 0.5) * step(0.72, random) * uGlitch * uBrightness * 0.42;
 }
 
 void main() {

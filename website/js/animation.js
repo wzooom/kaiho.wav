@@ -4,7 +4,7 @@ import { loudestPeak, loudnessAt } from './demo-info.js';
 import { drawInstallerPiece, lowerInstallerResolution } from './installer-piece.js';
 import { showNotes } from './keyboard.js';
 import { clamp, mix } from './math.js';
-import { movePageEffect, pageEffect } from './page-effect.js';
+import { effectFor, movePageEffect, pageEffect } from './page-effect.js';
 import { chosenFlags } from './picker.js';
 import { calmMotion } from './reduced-motion.js';
 import { isExamplePlaying } from './sound/example.js';
@@ -24,7 +24,14 @@ import {
   starScale,
 } from './star/star-motion.js';
 import { drawBackground, drawStar, drawTitle, lowerStarResolution } from './star/star-renderer.js';
-import { currentDemo, currentPlugin, isEffectHeard, isInstrumentChosen } from './state.js';
+import {
+  currentDemo,
+  currentPlugin,
+  effectAmount,
+  isEffectHeard,
+  isInstrumentChosen,
+  state,
+} from './state.js';
 import { applyPalette, isBright } from './theme.js';
 import { drawOutdatedFaces, drawScope } from './waveforms.js';
 
@@ -66,6 +73,7 @@ function drawFrame(now) {
     isBright: isBright(),
     isPlaying: isPlaying() || isAnyNoteHeld(),
     demo: currentDemo(),
+    depth: state.depth,
     position,
     loudness,
   });
@@ -105,7 +113,7 @@ function drawFrame(now) {
 function currentLoudness(position) {
   if (isInstrumentChosen()) return instrumentLoudness();
   const demo = currentDemo();
-  return loudnessAt(demo, isEffectHeard(), position) / loudestPeak(demo);
+  return loudnessAt(demo, effectAmount(), position) / loudestPeak(demo);
 }
 
 function updateBrightness() {
@@ -139,6 +147,7 @@ function drawFirstScreen(time, still) {
       roll: 0.12 * Math.sin(time * 0.4),
     },
     kick: starMotion.kick,
+    glitch: effectFor(currentPlugin().name).isSmooth ? 0 : starMotion.kick,
     brightness: clamp(starMotion.flood, 0, 1),
     flood: starMotion.flood,
     morph: { from: starMotion.fromShape, to: starMotion.toShape, amount: easedMorph() },

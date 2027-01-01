@@ -68,17 +68,18 @@ float starDistance(vec3 point) {
   return smoothUnion(surface, forward, roundness);
 }
 
-// A stack of seven discs that sway from side to side.
+// A stack of five soft discs that sway from side to side, and run together like thick syrup. Their
+// edges are wide curves, because reflections on a tight one look like broken pixels.
 float slicesDistance(vec3 point) {
   float surface = 9.0;
-  for (int i = 0; i < 7; i++) {
-    float level = float(i) - 3.0;
-    float sway = sin(level * 2.1 + uTime * 1.3) * 0.11 * (1.0 + uKick);
-    vec3 local = point - vec3(sway, level * 0.225 * (1.0 + uKick * 0.2), 0.0);
-    float radius = 0.74 - abs(level) * 0.075;
-    vec2 edge = vec2(length(local.xz) - radius + 0.05, abs(local.y) - 0.026);
-    float disc = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - 0.05;
-    surface = min(surface, disc);
+  for (int i = 0; i < 5; i++) {
+    float level = float(i) - 2.0;
+    float sway = sin(level * 1.3 + uTime * 1.3) * 0.13 * (1.0 + uKick);
+    vec3 local = point - vec3(sway, level * 0.36 * (1.0 + uKick * 0.08), 0.0);
+    float radius = 0.76 - abs(level) * 0.1;
+    vec2 edge = vec2(length(local.xz) - radius + 0.13, abs(local.y) - 0.01);
+    float disc = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - 0.13;
+    surface = smoothUnion(surface, disc, 0.24);
   }
   return surface;
 }

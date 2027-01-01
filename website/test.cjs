@@ -142,6 +142,48 @@ async function checkSound(browser) {
   await page.close();
 }
 
+/** Dotto's depth: a visitor can turn the dip up and down while it plays, and never gets it louder. */
+async function checkDepth(browser) {
+  const page = await openPage(browser, { width: 1200, height: 800 });
+  const depth = () => page.inputValue('#depth').then(Number);
+  const presets = await page.evaluate(() => DEMOS[0].demos.map((demo) => demo.depth * 100));
+  check((await depth()) === Math.round(presets[0]), "the depth starts at the preset's own");
+
+  await page.fill('#vol', '100');
+  await page.click('#play');
+  await page.waitForTimeout(900);
+  const averages = [];
+  for (const wanted of ['0', '50', '100']) {
+    await page.fill('#depth', wanted);
+    await page.waitForTimeout(300);
+    // Exactly one loop, so that every depth is heard over the same part of the clip.
+    const { peak, average } = await listen(page, await page.evaluate(loopMilliseconds));
+    check(
+      peak <= LOUDEST_PEAK,
+      `the clip is safe at a depth of ${wanted}%, peak ${peak.toFixed(2)}`,
+    );
+    averages.push(average);
+  }
+  const [none, half, full] = averages;
+  const isQuieter = none > half && none > full && full > AUDIBLE_AVERAGE;
+  check(isQuieter, 'the clip gets quieter with a dip');
+  const isOn = await page.getAttribute('#fx', 'aria-checked');
+  check(isOn === 'true', 'turning the depth turns the effect on');
+
+  const other = presets.findIndex((preset) => preset !== presets[0]);
+  await page.click(`label[for="d${other}"]`);
+  check((await depth()) === Math.round(presets[other]), 'another preset brings its own depth');
+  await page.click('[data-p="2"]');
+  check(!(await page.isVisible('#depth')), 'a plugin without a depth does not show one');
+  await page.close();
+}
+
+/** Runs in the page. */
+function loopMilliseconds() {
+  const { beats, bpm } = DEMOS[0].demos[0];
+  return (beats * 60000) / bpm;
+}
+
 /** Plays each instrument's first example, then all the keys at once, in its own page. */
 async function checkEveryInstrument(browser) {
   const page = await openPage(browser, { width: 1200, height: 800 });
@@ -414,6 +456,7 @@ async function main() {
   ]);
   // Apart from the rest, because sound breaks up when the computer is too busy.
   await Promise.all([checkSound(browser), checkNotesEnd(browser)]);
+  await checkDepth(browser);
   await checkEveryInstrument(browser);
   await checkVisuals(browser, url, check);
   await browser.close();

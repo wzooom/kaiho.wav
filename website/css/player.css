@@ -196,15 +196,18 @@ input[type='range']::-moz-range-thumb {
   background: currentColor;
 }
 
-/* The switch that turns the effect on. */
+/* The switch that turns the effect on, and for some effects how far it is turned up. */
+.deck > .effect {
+  display: grid;
+  width: 176px;
+  padding: 0;
+}
 #fx {
   display: grid;
   align-content: center;
   justify-items: center;
   gap: 12px;
-  width: 176px;
   border: 0;
-  border-left: 2px solid var(--ink);
   background: none;
   font-weight: 700;
 }
@@ -242,6 +245,36 @@ input[type='range']::-moz-range-thumb {
   transform: translateX(56px);
 }
 
+#dip {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-self: end;
+  padding: 0 16px 4px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+#dip[hidden] {
+  display: none;
+}
+#dip input {
+  grid-column: 1/-1;
+}
+#dip output {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+/* Makes room for the depth. */
+.effect:has(#dip:not([hidden])) #fx {
+  gap: 4px;
+  padding-bottom: 2px;
+}
+.effect:has(#dip:not([hidden])) i {
+  height: 40px;
+}
+.effect:has(#dip:not([hidden])) i::after {
+  height: 28px;
+}
+
 @media (max-width: 1000px) {
   .deck {
     grid-template-columns: 104px minmax(0, 1fr) auto;
@@ -256,8 +289,11 @@ input[type='range']::-moz-range-thumb {
     border-left: 0;
     border-top: 2px solid var(--ink);
   }
-  #fx {
+  .deck > .effect {
     width: 140px;
+  }
+  #dip {
+    padding: 0 12px 4px;
   }
 }
 
@@ -322,12 +358,16 @@ input[type='range']::-moz-range-thumb {
     min-height: 66px;
     border-top: 2px solid var(--ink);
   }
+  /* The switch sits beside the Play button, and the depth has a row to itself. */
+  .deck > .effect {
+    display: contents;
+  }
   #fx {
     grid-row: 3;
     gap: 4px;
-    width: auto;
     padding: 8px;
     border-top: 2px solid var(--ink);
+    border-left: 2px solid var(--ink);
     font-size: 14px;
   }
   #fx i {
@@ -340,6 +380,37 @@ input[type='range']::-moz-range-thumb {
   }
   #fx[aria-checked='true'] i::after {
     transform: translateX(34px);
+  }
+  .effect:has(#dip:not([hidden])) #fx {
+    padding: 8px;
+  }
+  .effect:has(#dip:not([hidden])) i {
+    height: 32px;
+  }
+  .effect:has(#dip:not([hidden])) i::after {
+    height: 20px;
+  }
+  .deck:has(#dip:not([hidden])) > #demos {
+    height: 106px;
+  }
+  #dip {
+    grid-column: 1/-1;
+    grid-row: 4;
+    grid-template-columns: auto minmax(0, 1fr) 40px;
+    align-items: center;
+    gap: 14px;
+    min-height: 48px;
+    padding: 0 14px;
+    border-top: 2px solid var(--ink);
+  }
+  #dip input {
+    grid-column: 2;
+    grid-row: 1;
+    height: 44px;
+  }
+  #dip output {
+    grid-column: 3;
+    text-align: right;
   }
   #scope {
     height: 44px;

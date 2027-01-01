@@ -9,6 +9,8 @@ export const state = {
   /** The chosen demo of each plugin. */
   demoIndexes: DEMOS.map(() => 0),
   paletteIndex: 0,
+  /** How far the effect is turned up, from 0 to 1. Always 1 if the plugin has no depth. */
+  depth: DEMOS[0].demos[0].depth ?? 1,
 };
 
 export const currentPlugin = () => DEMOS[state.pluginIndex];
@@ -20,3 +22,10 @@ export const isInstrumentChosen = () => isInstrument(currentPlugin());
 
 /** An instrument has no switch: it is always heard. */
 export const isEffectHeard = () => state.effectOn || isInstrumentChosen();
+
+/** Only some effects can be turned up and down. Their demos hold the preset's own depth. */
+export const hasDepth = () => currentDemo().depth !== undefined;
+export const presetDepth = () => currentDemo().depth ?? 1;
+
+/** How much of the effect is heard, from 0, the original, to 1, the clip with the effect. */
+export const effectAmount = () => (isEffectHeard() ? state.depth : 0);

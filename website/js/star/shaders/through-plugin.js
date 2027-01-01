@@ -26,9 +26,9 @@ vec2 throughPlugin(vec2 point, vec2 size, vec2 center, float amount) {
     from.y -= uDip * size.y * 0.075;
   } else if (uEffect < 2.5) {
     // Half Speed: runs down like syrup, and moves half as fast.
-    float column = floor(point.x / 8.0) * 8.0 / size.y;
-    float run = 0.5 + 0.5 * sin(column * 13.0 + sin(column * 5.0 + uEffectTime * 0.3) * 2.0);
-    from.y = point.y / (1.0 + 0.34 * run * run);
+    float across = point.x / size.y;
+    float run = 0.5 + 0.5 * sin(across * 5.0 + sin(across * 2.5 + uEffectTime * 0.3) * 1.4);
+    from.y = point.y / (1.0 + 0.2 * run * run);
   } else if (uEffect < 3.5) {
     // Slowed: sways under water. Its echoes are in copyPlace.
     from.x += sin(point.y / size.y * 9.0 + uEffectTime * 0.9) * size.y * 0.016;

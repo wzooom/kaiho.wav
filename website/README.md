@@ -83,6 +83,11 @@ An effect gets before-and-after clips. After rendering the demos and running `to
 
 Then copy the clips that `demos.js` names from `out/listen` into `audio/`.
 
+A demo with `full` and `amount` in `out/listen/data.json`, as Dotto's have, gets a depth slider by the
+switch. `full` is the clip with the effect at full depth, at the same gain as the off clip, and `amount`
+is where the preset sets it. The page mixes the two clips, which is only right for an effect that turns
+the sound down in proportion to its depth.
+
 An instrument is played on the page instead, so it needs no clips. The notes in its
 `plugins/<Name>/demos.json` are what the Play button plays.
 
