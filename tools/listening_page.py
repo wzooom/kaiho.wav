@@ -38,7 +38,7 @@ def gather_plugin(name):
     folder = ROOT / "out/demos" / name
     summary = json.loads((folder / "demos.json").read_text())
     for demo in summary["demos"]:
-        for version in ("off", "on"):
+        for version in ("off", "on", "full"):
             if version in demo:
                 clip = folder / demo[version]
                 shutil.copyfile(clip, OUT / clip.name)

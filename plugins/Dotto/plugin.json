@@ -2,6 +2,7 @@
   "name": "Dotto",
   "id": "Dott",
   "type": "effect",
+  "demo_slider": "Depth",
   "version": "0.1.0",
   "accent": "FF4FA3",
   "tagline": "Sidechain ducking for GarageBand",
