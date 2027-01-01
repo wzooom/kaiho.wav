@@ -32,7 +32,8 @@ public:
           "kick on your drum track."),
       gs::Param::choice("Rate", 2, kRates,
                         "How often it ducks. In Follow kick, how long one duck may last."),
-      gs::Param::knob("Depth", 100, 0, 100, "%", "How far the sound drops. 100 is silence."),
+      gs::Param::knob("Depth", 70, 0, 100, "%",
+                      "How far the sound drops. Lower is gentler, 100 is silence."),
       gs::Param::knob("Attack", 4, 0.5, 60, "ms",
                       "How fast the sound drops. Raise it if you hear a click.", 2.5),
       gs::Param::knob("Hold", 8, 0, 80, "%", "How long the sound stays down."),
@@ -51,19 +52,19 @@ public:
   // clang-format off
   static constexpr gs::Preset<kNumParams> kPresets[] = {
     //                          mode  rate  depth  att  hold  rel  curve  lows  split  sens  link
-    {"Classic pump",           {   0,    2,   100,   4,    8,  72,    40,    0,   180,   50,    0}},
+    {"Classic pump",           {   0,    2,    70,   4,    8,  72,    40,    0,   180,   50,    0}},
     {"Hyperpop choke",         {   0,    2,   100, 1.5,   26,  40,    80,    0,   180,   50,    0}},
     {"Gentle breathing",       {   0,    2,    45,  18,    4,  90,     0,    0,   180,   50,    0}},
     {"Make room for the kick", {   0,    2,    90,   3,   10,  35,   -20,    1,   160,   50,    0}},
     {"Eighth-note bounce",     {   0,    3,    85,   3,    6,  75,    30,    0,   180,   50,    0}},
     {"Half-time swell",        {   0,    1,   100,   6,   10,  88,    60,    0,   180,   50,    0}},
     {"Filter House Pump",      {   0,    2,    85, 0.5,    6,  70,    20,    0,   180,   50,    0}},
-    {"Big Room Breath",        {   0,    2,   100,   2,    4,  90,    45,    0,   180,   50,    0}},
+    {"Big Room Breath",        {   0,    2,    85,   2,    4,  90,    45,    0,   180,   50,    0}},
     {"Everything Ducks",       {   1,    2,    70,   6,   12,  60,    10,    0,   180,   50,    0}},
     {"Hat Chopper",            {   0,    5,   100, 1.5,   10,  45,    20,    0,   180,   50,    0}},
     {"Barely There",           {   0,    2,    25,   4,    4,  35,     0,    0,   180,   50,    0}},
-    {"Follow the kick",        {   1,    2,   100,   3,   10,  60,    35,    0,   180,   50,    0}},
-    {"I'm the kick",           {   2,    2,   100,   4,    8,  72,    40,    0,   180,   50,    0}},
+    {"Follow the kick",        {   1,    2,    70,   3,   10,  60,    35,    0,   180,   50,    0}},
+    {"I'm the kick",           {   2,    2,    70,   4,    8,  72,    40,    0,   180,   50,    0}},
   };
   // clang-format on
   static constexpr bool kInstrument = false;

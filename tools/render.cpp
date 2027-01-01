@@ -3,6 +3,7 @@
 //
 //   render-<Name> <preset number> <bpm> <out.f32> <in.f32>             effects
 //   render-<Name> <preset number> <bpm> <out.f32> <in.f32> demo        effects, as in a demo
+//   render-<Name> <preset number> <bpm> <out.f32> <in.f32> demo <knob> and with a knob turned up
 //   render-<Name> <preset number> <bpm> <out.f32> riff:<name> <beats>  instruments
 //   render-<Name> <preset number> <bpm> <out.f32> notes:<beat,length,note,velocity;...> <beats>
 //                                                                      instruments, any tune
@@ -228,6 +229,16 @@ auto playDemo(D& plugin, const Audio& in, std::vector<double> params, const Run&
   return stream(plugin, in, params, song);
 }
 
+static bool turnUpFully(std::vector<double>& params, const std::string& knob) {
+  for (size_t i = 0; i < std::size(Plugin::kParams); ++i) {
+    if (knob == Plugin::kParams[i].name) {
+      params[i] = Plugin::kParams[i].max;
+      return true;
+    }
+  }
+  return false;
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "info") {
     printInfo();
@@ -261,7 +272,11 @@ int main(int argc, char** argv) {
   }
   auto plugin = std::make_unique<Plugin>();
   plugin->reset(song.sr, song.block);
-  const std::vector<double> params = preset<Plugin>(presetIndex);
+  std::vector<double> params = preset<Plugin>(presetIndex);
+  if (argc > 6 && !turnUpFully(params, argv[6])) {
+    fprintf(stderr, "no such knob\n");
+    return 2;
+  }
   const bool isDemo = argc > 5 && std::string(argv[5]) == "demo";
   const Audio out =
       isDemo ? playDemo(*plugin, in, params, song, 0) : stream(*plugin, in, params, song);
