@@ -3,7 +3,7 @@
 const SCREEN = { width: 1200, height: 800 };
 const FRAMES_WATCHED = 40;
 /** The part of the first screen with the title and the chrome piece. */
-const TITLE = { x: 0, y: 100, width: 1200, height: 340 };
+const TITLE = { x: 0, y: 100, width: 1200, height: 230 };
 
 async function openPage(browser, url, options = {}) {
   const page = await browser.newPage({ viewport: SCREEN, ...options });
@@ -16,7 +16,7 @@ async function openPage(browser, url, options = {}) {
 /** Runs in the page. Returns what moved during a number of frames. */
 async function findMovement(frames) {
   const everything =
-    'a, button, input, label, select, summary, p, h2, h3, li, code, small, #now, #scope';
+    'a, button, input, label, select, summary, p, h2, h3, li, code, small, output, #scope, #lane';
   const watched = [...document.querySelectorAll(everything)].filter(
     (element) => element.getClientRects().length,
   );
@@ -40,7 +40,7 @@ const isSame = (one, other) => Buffer.compare(one, other) === 0;
 async function checkEveryPlugin(browser, url, check) {
   const page = await openPage(browser, url);
   await page.click('#fx');
-  const names = await page.evaluate(() => DEMOS.map(({ name }) => name));
+  const names = await page.evaluate(() => PLUGINS.map(({ name }) => name));
   for (const [index, name] of names.entries()) {
     await page.click(`[data-p="${index}"]`);
     await page.click('#play');
@@ -126,12 +126,39 @@ async function checkEveryPluginIsDrawn(browser, url, check) {
     const { effectFor } = await import('./js/page-effect.js');
     const { shapeFor } = await import('./js/star/shaders/shapes.js');
     return {
-      kinds: DEMOS.map(({ name }) => effectFor(name).kind),
-      shapes: DEMOS.map(({ name }) => shapeFor(name)),
+      kinds: PLUGINS.map(({ name }) => effectFor(name).kind),
+      shapes: PLUGINS.map(({ name }) => shapeFor(name)),
     };
   });
   check(new Set(kinds).size === kinds.length && !kinds.includes(0), 'every plugin has an effect');
   check(new Set(shapes).size === shapes.length, 'every plugin has its own chrome piece');
+  await page.close();
+}
+
+/** Fast dips of large shapes are flashing lights, so the drawings may only hint at them. */
+async function checkNoFlashing(browser, url, check) {
+  const page = await openPage(browser, url);
+  const deepestDip = async (preset) => {
+    await page.click(`#presets label:has(b:text-is("${preset}"))`, { position: { x: 20, y: 10 } });
+    await page.waitForTimeout(800);
+    return page.evaluate(async () => {
+      const { pageEffect } = await import('./js/page-effect.js');
+      let deepest = 0;
+      for (let frame = 0; frame < 60; frame++) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        deepest = Math.max(deepest, pageEffect.dip);
+      }
+      return deepest;
+    });
+  };
+  await page.click('#play');
+  for (const sound of ['Synth bass', 'Cherubs']) {
+    await page.selectOption('#sound', { label: sound });
+    await page.waitForTimeout(1000);
+    const slow = await deepestDip('Classic pump');
+    const fast = await deepestDip('Eighth-note bounce');
+    check(slow > 0.2 && fast < 0.06, `fast dips on ${sound} don't flash, ${fast.toFixed(2)}`);
+  }
   await page.close();
 }
 
@@ -179,17 +206,18 @@ async function checkWithoutWebGL(browser, url, check) {
   await page.goto(url);
   await page.waitForTimeout(500);
   await page.click('#fx');
-  const colors = await page.$$eval('.word, .name h3', (elements) =>
+  const colors = await page.$$eval('.word', (elements) =>
     elements.map((element) => getComputedStyle(element).color),
   );
   const isReadable = colors.every((color) => color !== 'rgba(0, 0, 0, 0)');
-  check(isReadable && !errors.length, `the title and names show without WebGL ${errors}`);
+  check(isReadable && !errors.length, `the title shows without WebGL ${errors}`);
   await page.close();
 }
 
 async function checkVisuals(browser, url, check) {
   await Promise.all([
     checkEveryPluginIsDrawn(browser, url, check),
+    checkNoFlashing(browser, url, check),
     checkReducedMotion(browser, url, check),
     checkMelting(browser, url, check),
     checkWithoutWebGL(browser, url, check),

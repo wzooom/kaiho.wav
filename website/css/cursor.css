@@ -11,7 +11,7 @@ summary,
 select,
 .hues label,
 .hues input,
-#more input[type='checkbox'] {
+#set input[type='checkbox'] {
   cursor: var(--cursor-star, pointer);
 }
 
@@ -21,8 +21,8 @@ select,
 #install label,
 #install input,
 #picks label,
-#demos label,
-#demos input {
+#presets label,
+#presets input {
   cursor: var(--cursor-arrow, pointer);
 }
 
@@ -34,8 +34,7 @@ select,
   cursor: var(--cursor-star, grabbing);
 }
 
-input[type='range'],
-.face input {
+input[type='range'] {
   cursor: var(--cursor-slide, ew-resize);
 }
 

@@ -6,15 +6,10 @@
 import { byId } from '../dom.js';
 import { nudgeStar } from '../star/star-motion.js';
 import { startAudio } from './audio-engine.js';
-import {
-  keepGlowing,
-  loadInstrument,
-  notesChanged,
-  sendToInstrument,
-  setSoundingNotes,
-} from './instrument.js';
+import { keepGlowing, notesChanged, setSoundingNotes } from './instrument.js';
 import { NOTE_VELOCITY } from './music.js';
 import { isPlayWanted, stopPlaying } from './player.js';
+import { loadPluginNode, sendToPlugin } from './plugin-node.js';
 
 const LONGEST_HOLD_MS = 20000;
 /** How long to play a key that was let go while the sound was still loading. */
@@ -42,7 +37,7 @@ export function pressNote(holder, note) {
   nudgeStar(0.5);
   notesChanged();
 
-  loadInstrument().then(
+  loadPluginNode().then(
     () => playLoadedNote(holder, hold),
     () => {
       releaseNote(holder);
@@ -57,9 +52,9 @@ function playLoadedNote(holder, hold) {
   const { note } = hold;
   const isStillHeld = holds.get(holder) === hold;
   if (!isStillHeld && !hold.releasedWhileLoading) return;
-  sendToInstrument({ type: 'on', note, vel: NOTE_VELOCITY });
+  sendToPlugin({ type: 'on', note, vel: NOTE_VELOCITY });
   if (isStillHeld) hold.isSounding = true;
-  else setTimeout(() => sendToInstrument({ type: 'off', note }), LATE_NOTE_MS);
+  else setTimeout(() => sendToPlugin({ type: 'off', note }), LATE_NOTE_MS);
 }
 
 export function releaseNote(holder) {
@@ -68,7 +63,7 @@ export function releaseNote(holder) {
   clearTimeout(hold.timeout);
   holds.delete(holder);
   if (!hold.isSounding) hold.releasedWhileLoading = true;
-  else if (!heldNotes().includes(hold.note)) sendToInstrument({ type: 'off', note: hold.note });
+  else if (!heldNotes().includes(hold.note)) sendToPlugin({ type: 'off', note: hold.note });
   keepGlowing(GLOW_AFTER_MS);
   if (isAnyNoteHeld()) notesChanged();
   else setSoundingNotes([]);
@@ -77,6 +72,6 @@ export function releaseNote(holder) {
 export function releaseAllNotes() {
   silenceCount += 1;
   for (const holder of [...holds.keys()]) releaseNote(holder);
-  sendToInstrument({ type: 'panic' });
+  sendToPlugin({ type: 'panic' });
   setSoundingNotes([]);
 }

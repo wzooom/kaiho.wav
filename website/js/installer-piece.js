@@ -24,12 +24,14 @@ const canvas = byId('melt');
 let shader;
 
 /** One for each plugin, then the hollow star that shows when nothing is chosen. */
-const pieces = [...DEMOS.map(({ name }) => installerShapeFor(name)), SHAPES.star].map((shape) => ({
-  shape,
-  x: ENTRANCE,
-  y: 0,
-  size: 0,
-}));
+const pieces = [...PLUGINS.map(({ name }) => installerShapeFor(name)), SHAPES.star].map(
+  (shape) => ({
+    shape,
+    x: ENTRANCE,
+    y: 0,
+    size: 0,
+  }),
+);
 let resolution = Math.min(devicePixelRatio || 1, HIGHEST_RESOLUTION);
 let isVisible = false;
 let solid = 0;
@@ -98,7 +100,7 @@ function movePieces(chosen, ease) {
 
   let place = 0;
   pieces.forEach((piece, index) => {
-    const isEmptyStar = index === DEMOS.length;
+    const isEmptyStar = index === PLUGINS.length;
     const isShown = isEmptyStar ? count === 0 : chosen[index];
     const wanted = { x: isEmptyStar ? 0 : piece.x, y: piece.y, size: 0 };
     if (isShown) {

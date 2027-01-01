@@ -1,6 +1,6 @@
 // Draws everything that moves, one frame at a time. It only ever draws on canvases behind the page,
 // so nothing the visitor clicks or reads can move.
-import { loudestPeak, loudnessAt } from './demo-info.js';
+import { drawLane, drawScope, heardLoudness } from './drawing.js';
 import { drawInstallerPiece, lowerInstallerResolution } from './installer-piece.js';
 import { showNotes } from './keyboard.js';
 import { clamp, mix } from './math.js';
@@ -9,8 +9,9 @@ import { chosenFlags } from './picker.js';
 import { calmMotion } from './reduced-motion.js';
 import { isExamplePlaying } from './sound/example.js';
 import { isAnyNoteHeld } from './sound/held-notes.js';
-import { instrumentLoudness } from './sound/instrument.js';
 import { isPlaying, loopPosition } from './sound/player.js';
+import { instrumentLoudness } from './sound/plugin-node.js';
+import { currentRendering } from './sound/renderings.js';
 import { drawSparkles } from './sparkles.js';
 import { heroLayout, layOutHero, resizeCanvases } from './star/hero-layout.js';
 import { shapeFor } from './star/shaders/shapes.js';
@@ -24,16 +25,8 @@ import {
   starScale,
 } from './star/star-motion.js';
 import { drawBackground, drawStar, drawTitle, lowerStarResolution } from './star/star-renderer.js';
-import {
-  currentDemo,
-  currentPlugin,
-  effectAmount,
-  isEffectHeard,
-  isInstrumentChosen,
-  state,
-} from './state.js';
+import { currentPlugin, currentSound, isEffectHeard, isInstrumentChosen } from './state.js';
 import { applyPalette, isBright } from './theme.js';
-import { drawOutdatedFaces, drawScope } from './waveforms.js';
 
 const LONGEST_FRAME_SECONDS = 0.05;
 const SLOW_FRAME_SECONDS = 0.028;
@@ -72,14 +65,14 @@ function drawFrame(now) {
     pluginName: currentPlugin().name,
     isBright: isBright(),
     isPlaying: isPlaying() || isAnyNoteHeld(),
-    demo: currentDemo(),
-    depth: state.depth,
+    sound: currentSound(),
+    rendering: currentRendering(),
     position,
     loudness,
   });
   // Under a plugin that slows things down, everything drawn slows down.
   const time = still ? STILL_TIME : pageEffect.time;
-  const beat = position * currentDemo().beats;
+  const beat = position * currentSound().beats;
 
   if (isExamplePlaying()) showNotes();
   nudgeOnBeat(beat, loudness);
@@ -104,16 +97,14 @@ function drawFrame(now) {
   if (heroLayout.isVisible) {
     drawFirstScreen(time, still);
     drawScope(position);
+    drawLane();
   }
-  drawOutdatedFaces();
   drawInstallerPiece({ seconds, time, still, chosen: chosenFlags() });
   keepUpWithSlowDevices(seconds);
 }
 
 function currentLoudness(position) {
-  if (isInstrumentChosen()) return instrumentLoudness();
-  const demo = currentDemo();
-  return loudnessAt(demo, effectAmount(), position) / loudestPeak(demo);
+  return isInstrumentChosen() ? instrumentLoudness() : Math.min(1, heardLoudness(position));
 }
 
 function updateBrightness() {

@@ -1,13 +1,11 @@
-// The Play button: loads and plays the chosen demo, as clips for an effect or an example for an
-// instrument.
-import { loopSeconds } from '../demo-info.js';
+// The Play button: plays the chosen sound through an effect, or the chosen tune on an instrument.
 import { byId } from '../dom.js';
 import { calmMotion } from '../reduced-motion.js';
-import { currentDemo, isInstrumentChosen } from '../state.js';
+import { currentSound, isInstrumentChosen } from '../state.js';
 import { audio, crossfadeEffect, startAudio } from './audio-engine.js';
-import { loadClips, startClips, stopClips } from './clip-player.js';
+import { prepareClip, stopClip } from './clip-player.js';
 import { startExample, stopExample } from './example.js';
-import { loadInstrument } from './instrument.js';
+import { loadPluginNode } from './plugin-node.js';
 
 const PLAY_ICON = 'M7 3l24 15L7 33z';
 const STOP_ICON = 'M5 5h26v26H5z';
@@ -43,11 +41,11 @@ export async function startPlaying() {
   silence();
   setStatus('loading');
 
-  const demo = currentDemo();
   let start;
   try {
-    start = await prepare(demo);
-  } catch {
+    start = await prepare();
+  } catch (error) {
+    console.warn(error);
     if (thisRequest === request) setStatus('failed');
     return;
   }
@@ -56,17 +54,15 @@ export async function startPlaying() {
   setStatus('playing');
 }
 
-/** Loads what the demo needs. Resolves to a function that starts it and returns the start time. */
-async function prepare(demo) {
-  if (isInstrumentChosen()) {
-    await loadInstrument();
-    return () => {
-      crossfadeEffect(0);
-      return startExample(demo);
-    };
-  }
-  const clips = await loadClips(demo);
-  return () => startClips(demo, clips);
+/** Loads what is needed. Resolves to a function that starts it and returns the start time. */
+async function prepare() {
+  if (!isInstrumentChosen()) return prepareClip();
+  const tune = currentSound();
+  await loadPluginNode();
+  return () => {
+    crossfadeEffect(0);
+    return startExample(tune);
+  };
 }
 
 export function stopPlaying() {
@@ -76,17 +72,23 @@ export function stopPlaying() {
 }
 
 function silence() {
-  if (isPlaying()) stopClips();
+  stopClip();
   stopExample();
 }
 
+/** How many loops have been heard since Play was pressed. Goes up smoothly. */
+export function loopsPlayed() {
+  if (!isPlaying()) return 0;
+  const heardTime = audio.context.currentTime - (audio.context.outputLatency || 0);
+  return Math.max(0, heardTime - startTime) / loopSeconds(currentSound());
+}
+
+export const loopSeconds = ({ beats, bpm }) => (beats * 60) / bpm;
+
 /** The position in the loop, from 0 to 1. When nothing plays it drifts along by itself. */
 export function loopPosition() {
-  const seconds = loopSeconds(currentDemo());
-  if (isPlaying()) {
-    const heardTime = audio.context.currentTime - (audio.context.outputLatency || 0);
-    return (Math.max(0, heardTime - startTime) / seconds) % 1;
-  }
+  if (isPlaying()) return loopsPlayed() % 1;
+  const seconds = loopSeconds(currentSound());
   if (calmMotion.matches) return 0.12;
   return (performance.now() / 1000 / seconds) % 1;
 }

@@ -1,4 +1,4 @@
-/* The install steps, the closing words and the footer. */
+/* The install steps, the credits, the closing words and the footer. */
 
 .dark {
   --line: #fff;
@@ -144,4 +144,25 @@ footer p {
   #install li p {
     margin-left: 0;
   }
+}
+
+/* What the sounds on the page are, and who made them. */
+.sounds {
+  padding-bottom: 0;
+  font-size: 15px;
+}
+.sounds h3 {
+  font-size: clamp(36px, 4vw, 56px);
+}
+.sounds > * {
+  max-width: 75ch;
+}
+.sounds > * + * {
+  margin-top: 14px;
+}
+.sounds ul {
+  padding-left: 20px;
+}
+.sounds li + li {
+  margin-top: 6px;
 }

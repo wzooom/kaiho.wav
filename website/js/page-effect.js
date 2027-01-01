@@ -1,7 +1,7 @@
 // Which plugin the page's drawings go through, and what the sound is doing to them right now.
 // js/star/shaders/through-plugin.js draws it.
-import { loudestPeak } from './demo-info.js';
-import { mix } from './math.js';
+import { clamp, mix } from './math.js';
+import { setupOf } from './plugin-setups.js';
 
 /**
  * The kind is a number in through-plugin.js. A plugin that is not listed only adds colour. The
@@ -28,14 +28,22 @@ const RELEASE_PER_SECOND = 3;
 const STEPS_PER_BEAT = 4;
 /** Quieter than this part of the clip's peak, a duck can't be measured. */
 const TOO_QUIET = 0.06;
+/**
+ * How far the drawings may duck. Large shapes that change more than three times a second count as
+ * flashing lights, which can cause seizures, so fast ducks are only hinted at. Don't raise the
+ * second number: at twice as much, the changing area is close to the limit.
+ */
+const DEEPEST_DIP = 0.58;
+const DEEPEST_FAST_DIP = 0.05;
+const MOST_DIPS_PER_SECOND = 3;
 
 export const effectFor = (name) => PAGE_EFFECTS[name] ?? NO_EFFECT;
 
 /** Only this file changes it. The names match the inputs in through-plugin.js. */
 export const pageEffect = { kind: 0, strength: 0, time: 0, dip: 0, level: 0, step: 0 };
 
-/** One plugin's name in the library, held at a moment that shows the effect well. */
-export const stillEffect = (name) => ({
+/** One plugin's effect, held at a moment that shows it well. */
+const stillEffect = (name) => ({
   kind: effectFor(name).kind,
   strength: 1,
   time: 2,
@@ -51,8 +59,8 @@ export function movePageEffect({
   pluginName,
   isBright,
   isPlaying,
-  demo,
-  depth,
+  sound,
+  rendering,
   position,
   loudness,
 }) {
@@ -72,35 +80,57 @@ export function movePageEffect({
   if (isChanging && pageEffect.strength <= 0) pageEffect.kind = kind;
 
   pageEffect.time += seconds * mix(1, speed, pageEffect.strength);
-  pageEffect.step = position * demo.beats * STEPS_PER_BEAT;
+  pageEffect.step = position * sound.beats * STEPS_PER_BEAT;
   const levelSpeed = loudness > pageEffect.level ? ATTACK_PER_SECOND : RELEASE_PER_SECOND;
   pageEffect.level += (loudness - pageEffect.level) * Math.min(1, seconds * levelSpeed);
-  const dipChange = dipAt(demo, position) * depth - pageEffect.dip;
+  const dip = rendering ? dipAt(rendering, position) : 0;
+  const dipChange = dip - pageEffect.dip;
   pageEffect.dip += dipChange * Math.min(1, seconds * ATTACK_PER_SECOND);
 }
 
-/** How far the plugin turns the clip down at a position in its loop, at full depth, 0 to 1. */
-function dipAt(demo, position) {
-  if (!demo.off) return 0;
-  const depths = dipDepths(demo);
-  return depths[Math.min(depths.length - 1, Math.floor(position * depths.length))];
+/** How far the drawings duck at a position in the loop, from 0 to 1. */
+function dipAt(rendering, position) {
+  const dips = dipsOf(rendering);
+  return dips[Math.min(dips.length - 1, Math.floor(position * dips.length))];
 }
 
-const knownDepths = new Map();
+const knownDips = new WeakMap();
 
-/** Measured from the clip itself, by comparing it with and without the plugin. */
-function dipDepths(demo) {
-  if (!knownDepths.has(demo)) {
-    const quietest = loudestPeak(demo) * TOO_QUIET;
-    const ratios = demo.off.p.map((off, index) => (off > quietest ? demo.on.p[index] / off : null));
-    const fullLevel = Math.max(...ratios) || 1;
-    let depth = 0;
-    const depths = ratios.map((ratio) => {
+/** Measured from the sound itself, by comparing it with and without the plugin. */
+function dipsOf(rendering) {
+  if (!knownDips.has(rendering)) {
+    const original = rendering.sound.peaks;
+    const quietest = Math.max(...original) * TOO_QUIET;
+    let dip = 0;
+    const dips = original.map((peak, index) => {
       // Where the clip is too quiet to tell, stay as before.
-      if (ratio !== null) depth = 1 - ratio / fullLevel;
-      return depth;
+      if (peak > quietest) dip = clamp(1 - rendering.peaks[index] / peak, 0, 1);
+      return dip;
     });
-    knownDepths.set(demo, depths);
+    const isFast = isTooFast(dips, rendering);
+    const scale = isFast ? DEEPEST_FAST_DIP : DEEPEST_DIP;
+    knownDips.set(
+      rendering,
+      dips.map((value) => value * scale),
+    );
   }
-  return knownDepths.get(demo);
+  return knownDips.get(rendering);
+}
+
+/** Goes by the plugin's own rate too, because quiet parts of a clip hide some of its dips. */
+function isTooFast(dips, { plugin, sound, values }) {
+  const { beats, bpm } = sound;
+  const { rateControl, timesPerBeat } = setupOf(plugin);
+  if (rateControl) {
+    const rate = plugin.params.findIndex(({ name }) => name === rateControl);
+    if ((timesPerBeat[values[rate]] * bpm) / 60 > MOST_DIPS_PER_SECOND) return true;
+  }
+  const secondsPerPlace = (beats * 60) / bpm / dips.length;
+  const middle = (Math.max(...dips) + Math.min(...dips)) / 2;
+  const starts = dips.flatMap((dip, index) =>
+    dip > middle && dips.at(index - 1) <= middle ? [index * secondsPerPlace] : [],
+  );
+  const loopSeconds = dips.length * secondsPerPlace;
+  const startsOfTwoLoops = [...starts, ...starts.map((start) => start + loopSeconds)];
+  return starts.some((start, index) => startsOfTwoLoops[index + MOST_DIPS_PER_SECOND] - start < 1);
 }

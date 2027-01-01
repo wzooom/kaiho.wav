@@ -22,10 +22,10 @@ async function checkChoosing(browser, url, want) {
     await page.$$eval('#picks input', (boxes) => boxes.every((box) => box.checked)),
     'select all chooses every plugin',
   );
-  await page.click('[data-add="0"]');
+  await page.click('#add');
   want(
     await page.$eval('#every', (box) => !box.checked && box.indeterminate),
-    'leaving one out in the library shows in select all',
+    'leaving one out in the player shows in select all',
   );
   want(
     (await isOff(page)) && /Downloads open once/.test(await status(page)),
@@ -57,8 +57,8 @@ async function checkDownloading(browser, url, want) {
       });
     },
     '**/downloads.js': async (route) => {
-      const source = await (await fetch(new URL('demos.js', url))).text();
-      const plugins = JSON.parse(source.match(/const DEMOS ?= ?(\[.*\]);?\s*$/s)[1]);
+      const source = await (await fetch(new URL('plugins.js', url))).text();
+      const plugins = JSON.parse(source.match(/const PLUGINS ?= ?(\[.*\]);?\s*$/s)[1]);
       const downloads = {};
       plugins.forEach((plugin, i) => {
         packages[`${i}.pkg`] = makePackage({ id: `wav.kaiho.test${i}` });

@@ -8,17 +8,19 @@ import {
   releaseAllNotes,
   releaseNote,
 } from './sound/held-notes.js';
+import { currentValues } from './settings.js';
 import {
   currentLayout,
-  currentValues,
   firstKeyboardNote,
   onNotesChanged,
+  setSoundingNotes,
   soundingNotes,
 } from './sound/instrument.js';
 import { isWhiteKey, noteName } from './sound/music.js';
 import { isPlayWanted, stopPlaying } from './sound/player.js';
+import { onPluginNotes } from './sound/plugin-node.js';
 import { heroLayout } from './star/hero-layout.js';
-import { currentDemo, isInstrumentChosen } from './state.js';
+import { isInstrumentChosen } from './state.js';
 
 const NARROW_SCREEN = 640;
 const LOWEST_FIRST_NOTE = 36;
@@ -120,7 +122,7 @@ export function showNotes() {
     key.classList.toggle('down', held.has(note));
     key.classList.toggle('ring', !held.has(note) && heard.includes(note));
   }
-  byId('say').textContent = whatIsHeard([...held], heard) || presetHint(currentDemo());
+  byId('say').textContent = whatIsHeard([...held], heard) || currentLayout().hint;
 }
 
 /** The notes of a chord if the plugin reports them, or else what the keys held down do. */
@@ -132,13 +134,9 @@ function whatIsHeard(held, chord) {
   return names.length ? `You hear ${names.join(', ')}` : '';
 }
 
-function presetHint(demo) {
-  if (demo.about) return `Inspired by ${demo.preset}, not endorsed by them`;
-  return currentLayout().hint;
-}
-
 export function setUpKeyboard() {
   onNotesChanged(showNotes);
+  onPluginNotes(setSoundingNotes);
   playWithPointer();
   playWithFocusedKey();
   playWithComputerKeys();

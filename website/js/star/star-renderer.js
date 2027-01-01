@@ -135,6 +135,8 @@ export function drawTitle({ layout, time, flood, lean, swell }) {
   shader.setNumber('uSwell', swell);
   shader.setPoint('uTextStart', layout.text.left, layout.text.top);
   shader.setPoint('uTextEnd', layout.text.right, layout.text.bottom);
+  shader.setNumber('uTop', layout.menuBottom);
+  shader.setNumber('uBottom', layout.playerTop);
   shader.setPicture('uFirstWord', 0, title.words[0]);
   shader.setPicture('uSecondWord', 1, title.words[1]);
   shader.setPicture('uStar', 2, title.star.texture);

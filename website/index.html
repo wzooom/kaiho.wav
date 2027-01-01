@@ -6,7 +6,7 @@
     <title>kaiho.wav</title>
     <meta
       name="claude:search"
-      content="Interactive website prototype for a free library of GarageBand Audio Unit plugins. A liquid chrome star floats over a pixel-blackletter wordmark; visitors hear before-and-after clips of nine plugins, flip each effect on or off, play the instruments on a keyboard, choose presets, tick the plugins to download and spin the star. The page is a pale pixel-dithered gradient with the effect off and floods with flowing color with it on, and a menu switches between four color schemes. Includes the plugin library, a download picker, before-and-after waveforms and Mac install steps. Also a plugin store, landing page, Y2K chrome."
+      content="Interactive website prototype for a free library of GarageBand Audio Unit plugins. A liquid chrome star floats over a pixel-blackletter wordmark; visitors try nine plugins live on the page: pick a sound, flip each effect on or off, turn its controls, choose presets, watch notes being caught, play the instruments on a keyboard, tick the plugins to download and spin the star. The page is a pale pixel-dithered gradient with the effect off and floods with flowing color with it on, and a menu switches between four color schemes. Includes a download picker and Mac install steps. Also a plugin store, landing page, Y2K chrome."
     />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -16,8 +16,8 @@
     <link rel="stylesheet" href="css/base.css" />
     <link rel="stylesheet" href="css/hero.css" />
     <link rel="stylesheet" href="css/player.css" />
-    <link rel="stylesheet" href="css/instrument.css" />
-    <link rel="stylesheet" href="css/library.css" />
+    <link rel="stylesheet" href="css/controls.css" />
+    <link rel="stylesheet" href="css/keyboard.css" />
     <link rel="stylesheet" href="css/picker.css" />
     <link rel="stylesheet" href="css/install.css" />
     <link rel="stylesheet" href="css/cursor.css" />
@@ -33,29 +33,42 @@
       <nav aria-label="Main">
         <a href="#top">kaiho.wav</a>
         <div class="hues" id="hues" role="radiogroup" aria-label="Page colors"></div>
-        <a href="#library">Library</a>
         <a href="#get">Download</a>
+        <a href="#install">Install</a>
       </nav>
       <p class="pitch">
         Free plugins for the things GarageBand can't do. Press play, then flip the switch.
       </p>
-      <section class="dock" aria-label="Plugin player">
+      <section class="dock" id="library" aria-label="Try the plugins">
         <div class="tabs" id="tabs"></div>
-        <div class="deck">
+        <div class="listen">
+          <label class="try">
+            <span>Try it on</span>
+            <select id="sound"></select>
+          </label>
+          <p id="credit"></p>
+          <label class="volume">
+            Volume
+            <input type="range" id="vol" min="0" max="100" value="50" />
+          </label>
+        </div>
+        <div class="stage">
           <button id="play" aria-pressed="false">
             <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M7 3l24 15L7 33z" /></svg>
             <span>Play</span>
           </button>
           <div class="see">
-            <div id="now"></div>
             <canvas
               id="scope"
               role="img"
-              aria-label="Loudness of the clip, with the effect in front of the original"
+              aria-label="Loudness of the clip. Hollow is the original, and solid is through the plugin."
             ></canvas>
+            <div class="lane">
+              <p id="caught"></p>
+              <canvas id="lane" role="img" aria-label="The notes caught so far"></canvas>
+            </div>
           </div>
           <div class="inst">
-            <div class="set" id="set"></div>
             <div class="kb" id="kb" role="group" aria-label="Keyboard"></div>
             <div class="under">
               <p id="say"></p>
@@ -63,43 +76,31 @@
               <button id="higher">Higher</button>
             </div>
           </div>
-          <div id="demos" role="radiogroup" aria-label="Preset to hear"></div>
-          <div class="effect">
-            <button id="fx" role="switch" aria-checked="false">
-              <i></i>
-              <span>Dotto is off</span>
-            </button>
-            <label id="dip" title="How far the sound drops on each kick. 100% is silence.">
-              <span>Dip depth</span>
-              <output for="depth" aria-live="off">70%</output>
-              <input type="range" id="depth" aria-label="Dip depth" min="0" max="100" value="70" />
-            </label>
+          <button id="fx" role="switch" aria-checked="false">
+            <i></i>
+            <span>Dotto is off</span>
+          </button>
+        </div>
+        <div class="shape">
+          <div>
+            <h2 id="presetsTitle">Presets</h2>
+            <div id="presets" role="radiogroup" aria-labelledby="presetsTitle"></div>
+          </div>
+          <div id="controls" role="group" aria-labelledby="controlsTitle">
+            <h2 id="controlsTitle">Controls</h2>
+            <button id="opener" aria-expanded="false" aria-controls="set">All controls</button>
+            <div id="set"></div>
           </div>
         </div>
-        <div id="more"></div>
+        <div class="words">
+          <p id="about"></p>
+          <p id="version"></p>
+          <button id="add" aria-pressed="false">Add to download</button>
+        </div>
       </section>
     </header>
 
     <main>
-      <section class="band" id="library">
-        <h2>The library</h2>
-        <p class="hint">
-          Drag across a name. Hollow is the untouched sound, and solid is the same sound through the
-          plugin.
-        </p>
-        <div id="list"></div>
-        <div class="more">
-          <p>
-            This is a preview, and there is nothing to download yet. You're hearing short clips made
-            with each effect, and the keyboards run the instruments' own sound code in your browser.
-            Presets named after artists are inspired by how they use an effect. The artists haven't
-            made or endorsed them, and we'll rename or remove one if they ask.
-          </p>
-          <p>Songs and samples in the clips, each shortened and played through the plugins:</p>
-          <ul id="songs"></ul>
-        </div>
-      </section>
-
       <section class="band get" id="get">
         <div class="choose">
           <h2>Melt your own</h2>
@@ -179,6 +180,18 @@
         </details>
       </section>
 
+      <section class="band sounds">
+        <h3>What you're hearing</h3>
+        <p>
+          This is a preview, and there is nothing to download yet. Every plugin here runs its own
+          real sound code, in your browser. Presets named after artists are inspired by how they use
+          an effect. The artists haven't made or endorsed them, and we'll rename or remove one if
+          they ask.
+        </p>
+        <p>The songs and samples you can try the effects on, each shortened:</p>
+        <ul id="songs"></ul>
+      </section>
+
       <section class="band why">
         <h2>Kaihō means liberation</h2>
         <div>
@@ -200,8 +213,8 @@
     </footer>
     <canvas id="trail" aria-hidden="true"></canvas>
 
-    <script src="demos.js"></script>
-    <script src="instruments.js"></script>
+    <script src="sounds.js"></script>
+    <script src="plugins.js"></script>
     <script src="downloads.js"></script>
     <script src="pkg.js"></script>
     <script type="module" src="js/main.js"></script>

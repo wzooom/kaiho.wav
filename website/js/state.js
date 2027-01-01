@@ -1,31 +1,29 @@
 // What the visitor has chosen. Everything may read it, but only controls.js and saved-choices.js
-// change it.
-// DEMOS is a global from demos.js, which mkdemos.py generates.
+// change it. The settings of the controls are in settings.js.
+// PLUGINS is a global from plugins.js, which mkplugins.cjs generates.
 import { PALETTES } from './palettes.js';
+import { setupOf, shownPresets, soundsFor } from './plugin-setups.js';
 
 export const state = {
   pluginIndex: 0,
+  /** The title is the name of the site until the visitor picks a plugin. */
+  isPluginInTitle: false,
   effectOn: false,
-  /** The chosen demo of each plugin. */
-  demoIndexes: DEMOS.map(() => 0),
+  /** The chosen sound of each plugin, by its place in soundsFor. */
+  soundIndexes: PLUGINS.map(() => 0),
+  /** The chosen preset of each plugin, by its place in the plugin's own list. */
+  presetIndexes: PLUGINS.map((plugin) => shownPresets(plugin)[0]),
   paletteIndex: 0,
-  /** How far the effect is turned up, from 0 to 1. Always 1 if the plugin has no depth. */
-  depth: DEMOS[0].demos[0].depth ?? 1,
 };
 
-export const currentPlugin = () => DEMOS[state.pluginIndex];
-export const currentDemo = () => currentPlugin().demos[state.demoIndexes[state.pluginIndex]];
+export const currentPlugin = () => PLUGINS[state.pluginIndex];
+export const currentSound = () => soundsFor(currentPlugin())[state.soundIndexes[state.pluginIndex]];
+export const currentPreset = () => currentPlugin().presets[state.presetIndexes[state.pluginIndex]];
 export const currentPalette = () => PALETTES[state.paletteIndex];
 
-export const isInstrument = (plugin) => plugin.type === 'instrument';
-export const isInstrumentChosen = () => isInstrument(currentPlugin());
+export const isInstrumentChosen = () => currentPlugin().type === 'instrument';
+/** Whether the plugin turns sound into notes, which the page draws. */
+export const isCatcherChosen = () => Boolean(setupOf(currentPlugin()).catchesNotes);
 
 /** An instrument has no switch: it is always heard. */
 export const isEffectHeard = () => state.effectOn || isInstrumentChosen();
-
-/** Only some effects can be turned up and down. Their demos hold the preset's own depth. */
-export const hasDepth = () => currentDemo().depth !== undefined;
-export const presetDepth = () => currentDemo().depth ?? 1;
-
-/** How much of the effect is heard, from 0, the original, to 1, the clip with the effect. */
-export const effectAmount = () => (isEffectHeard() ? state.depth : 0);

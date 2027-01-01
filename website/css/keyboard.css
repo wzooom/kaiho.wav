@@ -1,0 +1,130 @@
+/* The keyboard takes the place of the drawing when an instrument is chosen. js/player-view.js then
+   adds the class "plays" to the player. */
+
+.inst {
+  display: none;
+}
+.plays .inst {
+  display: grid;
+  gap: 8px;
+  align-content: space-between;
+}
+.plays .see {
+  display: none;
+}
+
+/* The keyboard: w is a white key, b is a black key, ring is a key that is heard but not held. */
+.kb {
+  position: relative;
+  display: flex;
+  height: 124px;
+  border: 2px solid var(--ink);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.kb button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  touch-action: none;
+}
+.kb .w {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  padding-bottom: 7px;
+  border-right: 2px solid var(--ink);
+  background: rgb(255 255 255 / 55%);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+}
+.kb .w:last-of-type {
+  border-right: 0;
+}
+.kb .b {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 58%;
+  padding-bottom: 5px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+  transform: translateX(-50%);
+}
+.kb kbd {
+  font:
+    400 13px/1 'Host Grotesk',
+    system-ui,
+    sans-serif;
+  pointer-events: none;
+}
+.kb span {
+  pointer-events: none;
+}
+.kb .ring {
+  box-shadow: inset 0 -8px var(--v1);
+}
+.kb .down {
+  background: linear-gradient(var(--v0), var(--v1));
+  color: #fff;
+}
+.kb button:focus-visible {
+  outline-offset: -5px;
+}
+.kb .b:focus-visible,
+.kb .down:focus-visible {
+  outline-color: #fff;
+}
+
+/* What is heard, and on narrow screens the buttons that move the keyboard by an octave. */
+.under {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+}
+.under button {
+  display: none;
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--ink);
+  background: none;
+  font-weight: 700;
+}
+.under button:disabled {
+  border-style: dashed;
+}
+#say {
+  flex: 1;
+  min-height: 21px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Touch screens have no computer keys to name. */
+@media (hover: none) {
+  .kb kbd {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .kb {
+    height: 150px;
+  }
+  .under button {
+    display: block;
+  }
+}

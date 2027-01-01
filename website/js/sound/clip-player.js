@@ -1,50 +1,73 @@
-// Plays the before and after clips of an effect together, in a loop, so switching is instant.
-import { loopSeconds } from '../demo-info.js';
+// Plays a clip in a loop, untouched and through the effect at the same time, so switching is
+// instant. The effect runs live, so its controls can be turned while it plays.
+//
+// Ear safety: an effect only starts once its loudness with these settings is known, and its level
+// makes it no louder than the clip. While a control is being turned, the level never goes up.
+import { setupOf } from '../plugin-setups.js';
+import { currentValues } from '../settings.js';
+import { currentPlugin, currentSound } from '../state.js';
 import { audio, crossfadeEffect } from './audio-engine.js';
+import { bufferFrom, loadClip, loadKicks } from './files.js';
+import { loadPluginNode } from './plugin-node.js';
+import { currentRendering, isRenderingCurrent, renderEffect } from './renderings.js';
 
-const START_DELAY_SECONDS = 0.05;
+/** Long enough for the effect to hear about it too. */
+const START_DELAY_SECONDS = 0.1;
 const FADE_IN_SECONDS = 0.12;
 const FADE_OUT_SECONDS = 0.02;
 /** Long enough for the fade out to finish before the clips stop. */
 const STOP_DELAY_SECONDS = 0.15;
 /** Lets the last clip fade out before the next one starts. */
 const SHORTEST_LOAD_MS = 120;
+const LEVEL_FADE_SECONDS = 0.05;
+/** Makes room for the kick. */
+const LEVEL_WITH_KICK = 0.8;
 
-const loadedClips = new Map();
-let sources = [];
+/** What is playing, as { source, level }. */
+let loops = [];
+let startTime = 0;
+/** The effect that is running live, as { node, level }. */
+let liveEffect = null;
+/** The level it is fading to. */
+let wantedLevel = 1;
+/** For Note Catcher instead, the loop of the clip with its notes. */
+let caughtLoop = null;
 
-/** Resolves to the sound of a demo's clips, ready for startClips. Rejects if one can't load. */
-export async function loadClips(demo) {
-  const sides = [
-    { clip: demo.off, destination: audio.withoutEffect },
-    { clip: demo.on, destination: audio.withEffect },
-  ].filter(({ clip }) => clip);
-  const shortestLoad = new Promise((resolve) => setTimeout(resolve, SHORTEST_LOAD_MS));
-  const buffers = await Promise.all([...sides.map(({ clip }) => loadClip(clip)), shortestLoad]);
-  return sides.map((side, index) => ({ ...side, buffer: buffers[index] }));
-}
-
-function loadClip(clip) {
-  if (!loadedClips.has(clip.f)) {
-    const loading = fetchClip(clip.f);
-    loading.catch(() => loadedClips.delete(clip.f));
-    loadedClips.set(clip.f, loading);
+/** Resolves to a function that starts the clip and returns the time its loop starts. */
+export async function prepareClip() {
+  const plugin = currentPlugin();
+  const sound = currentSound();
+  const { hasKick, catchesNotes } = setupOf(plugin);
+  const [clip, kicks, effect] = await Promise.all([
+    loadClip(sound),
+    hasKick ? loadKicks(sound) : null,
+    catchesNotes ? null : loadPluginNode(),
+    new Promise((resolve) => setTimeout(resolve, SHORTEST_LOAD_MS)),
+  ]);
+  // Last, because the controls may have been turned while the files were loading.
+  while (currentPlugin() === plugin && currentSound() === sound && !isRenderingCurrent()) {
+    await renderEffect();
   }
-  return loadedClips.get(clip.f);
+  return () => startClip({ clip, kicks, effect, bpm: sound.bpm });
 }
 
-async function fetchClip(file) {
-  const response = await fetch(`audio/${file}`);
-  if (!response.ok) throw Error(response.status);
-  return audio.context.decodeAudioData(await response.arrayBuffer());
-}
-
-/** Fades the clips in and returns the time their loop starts. */
-export function startClips(demo, sides) {
+function startClip({ clip, kicks, effect, bpm }) {
   crossfadeEffect(0);
   const now = audio.context.currentTime;
-  const startTime = now + START_DELAY_SECONDS;
-  sources = sides.map((side) => startLoop(side, loopSeconds(demo), startTime));
+  startTime = now + START_DELAY_SECONDS;
+
+  const original = startLoop(clip, kicks ? LEVEL_WITH_KICK : 1);
+  original.level.connect(audio.withoutEffect);
+  if (kicks) startLoop(kicks, 1).level.connect(audio.clips);
+  if (effect) {
+    original.level.connect(effect.node);
+    wantedLevel = currentRendering().trim;
+    effect.level.gain.value = wantedLevel;
+    liveEffect = effect;
+    sendToEffect({ type: 'start', values: [...currentValues()], bpm, time: startTime });
+  } else {
+    playCaughtNotes();
+  }
 
   const fade = audio.clips.gain;
   fade.cancelScheduledValues(now);
@@ -53,22 +76,72 @@ export function startClips(demo, sides) {
   return startTime;
 }
 
-function startLoop({ clip, destination, buffer }, seconds, startTime) {
-  const source = audio.context.createBufferSource();
-  const matchedLevel = audio.context.createGain();
+/** Starts a buffer over and over, in step with the others, into a level of its own. */
+function startLoop(buffer, gain) {
+  const { context } = audio;
+  const source = context.createBufferSource();
+  const level = context.createGain();
   source.buffer = buffer;
   source.loop = true;
-  source.loopEnd = Math.min(seconds, buffer.duration);
-  matchedLevel.gain.value = clip.g;
-  source.connect(matchedLevel).connect(destination);
-  source.start(startTime);
-  return source;
+  level.gain.value = gain;
+  source.connect(level);
+  const late = Math.max(0, context.currentTime - startTime);
+  source.start(Math.max(startTime, context.currentTime), late % buffer.duration);
+  source.onended = () => level.disconnect();
+  const loop = { source, level };
+  loops.push(loop);
+  return loop;
 }
 
-export function stopClips() {
+const sendToEffect = (message) => liveEffect?.node.port.postMessage(message);
+
+/** Plays the clip with the notes that were caught last, in place of the ones before. */
+function playCaughtNotes() {
+  const { channels, trim } = currentRendering();
+  const now = audio.context.currentTime;
+  const next = startLoop(bufferFrom(channels), 0);
+  next.level.connect(audio.withEffect);
+  next.level.gain.setTargetAtTime(trim, now, LEVEL_FADE_SECONDS / 3);
+  if (caughtLoop) {
+    const { source, level } = caughtLoop;
+    level.gain.setTargetAtTime(0, now, LEVEL_FADE_SECONDS / 3);
+    source.stop(now + STOP_DELAY_SECONDS);
+    loops = loops.filter((loop) => loop !== caughtLoop);
+  }
+  caughtLoop = next;
+}
+
+/** Call this when a control is turned while a clip plays. */
+export function changeEffect(index, value) {
+  sendToEffect({ type: 'param', index, value });
+  if (liveEffect) fadeEffectLevel(Math.min(1, wantedLevel));
+}
+
+/** Call this after every rendering while a clip plays. */
+export function followRendering() {
+  if (!currentRendering()) return;
+  if (caughtLoop) playCaughtNotes();
+  else if (liveEffect) {
+    const { trim } = currentRendering();
+    // The controls may have moved on since, and then it can only ask for less.
+    fadeEffectLevel(isRenderingCurrent() ? trim : Math.min(trim, wantedLevel));
+  }
+}
+
+function fadeEffectLevel(level) {
+  wantedLevel = level;
+  const { gain } = liveEffect.level;
+  gain.setTargetAtTime(level, audio.context.currentTime, LEVEL_FADE_SECONDS / 3);
+}
+
+export function stopClip() {
+  if (!loops.length) return;
   const now = audio.context.currentTime;
   audio.clips.gain.cancelScheduledValues(now);
   audio.clips.gain.setTargetAtTime(0, now, FADE_OUT_SECONDS);
-  for (const source of sources) source.stop(now + STOP_DELAY_SECONDS);
-  sources = [];
+  for (const { source } of loops) source.stop(now + STOP_DELAY_SECONDS);
+  sendToEffect({ type: 'sleep', time: now + STOP_DELAY_SECONDS });
+  loops = [];
+  liveEffect = null;
+  caughtLoop = null;
 }

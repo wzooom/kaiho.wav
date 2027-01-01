@@ -4,7 +4,7 @@ import { DITHER, FLOOD } from './dither.js';
 import { THROUGH_PLUGIN } from './through-plugin.js';
 
 /** Letter pictures hold the solid letters in red and their outlines in green. */
-export const LETTERS = `
+const LETTERS = `
 float lettersAt(sampler2D picture, vec2 place, vec2 size, float solid) {
   vec4 ink = texture2D(picture, place / size);
   return mix(ink.g, ink.r, solid);
@@ -24,6 +24,8 @@ uniform vec2 uLean;       // how far the pointer pushes the two words apart, in 
 uniform float uSwell;     // how much larger the words are, 1 for no change
 uniform vec2 uTextStart;  // the corners of the line of text, which nothing here covers
 uniform vec2 uTextEnd;
+uniform float uTop;       // where the menu ends
+uniform float uBottom;    // where the player starts, and the drawings end
 uniform vec3 uInk;
 uniform sampler2D uFirstWord;
 uniform sampler2D uSecondWord;
@@ -52,8 +54,8 @@ vec4 over(vec4 front, vec4 back) {
 
 void main() {
   vec2 place = vec2(gl_FragCoord.x, uSize.y / uPixel - gl_FragCoord.y) * uPixel;
-  // The player covers everything below the line of text.
-  if (place.y > uTextEnd.y + 60.0) {
+  float shown = 1.0 - smoothstep(uBottom - 14.0, uBottom, place.y);
+  if (shown <= 0.0) {
     gl_FragColor = vec4(0.0);
     return;
   }
@@ -69,40 +71,16 @@ void main() {
   vec4 color = starAt(source) * isClear;
   color = over(color, ink * wordsAt(source, solid));
   if (amount > 0.0) {
+    // Copies drift up, and must not make the menu hard to read.
+    float clearOfMenu = smoothstep(uTop - 8.0, uTop + 10.0, place.y);
     for (int i = 0; i < COPIES; i++) {
       vec3 copy = copyPlace(i, uSize) * amount;
       if (copy.z <= 0.0) break;
+      copy.z *= clearOfMenu;
       color = over(color, starAt(source - copy.xy) * copy.z * 0.3 * isClear);
       color = over(color, ink * wordsAt(source - copy.xy, 0.0) * copy.z);
     }
   }
-  gl_FragColor = color;
-}
-`;
-
-/** One plugin's name in the library: hollow up to the slider, then solid and through the plugin. */
-export const NAME_SHADER = `
-precision highp float;
-
-uniform vec2 uSize;
-uniform float uPixel;
-uniform float uSplit; // where the slider is, in CSS pixels from the left
-uniform vec3 uInk;
-uniform sampler2D uName;
-
-${LETTERS}
-${THROUGH_PLUGIN}
-
-void main() {
-  vec2 place = vec2(gl_FragCoord.x, uSize.y / uPixel - gl_FragCoord.y) * uPixel;
-  float solid = step(uSplit, place.x);
-  vec2 source = throughPlugin(place, uSize, uSize * 0.5, solid);
-  float letters = lettersAt(uName, source, uSize, solid);
-  for (int i = 0; i < COPIES; i++) {
-    vec3 copy = copyPlace(i, uSize * 1.6) * solid;
-    if (copy.z <= 0.0) break;
-    letters = max(letters, lettersAt(uName, source - copy.xy, uSize, 0.0) * copy.z);
-  }
-  gl_FragColor = vec4(uInk, 1.0) * letters;
+  gl_FragColor = color * shown;
 }
 `;
