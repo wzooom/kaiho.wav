@@ -6,10 +6,12 @@ export function creditMarkup({ credit, url, licence }) {
   const author = url
     ? `<a href="${escapeHtml(url)}">${escapeHtml(credit)}</a>`
     : escapeHtml(credit);
-  return `${author}, <a href="${licenceUrl(licence)}">${escapeHtml(licence)}</a>`;
+  const terms = licenceUrl(licence);
+  if (!terms) return `${author}, ${escapeHtml(licence)}`;
+  return `${author}, <a href="${terms}">${escapeHtml(licence)}</a>`;
 }
 
-/** Licences are written like "CC-BY 4.0" or "CC0 1.0". */
+/** Licences are written like "CC-BY 4.0" or "CC0 1.0". Public domain has no terms to link to. */
 function licenceUrl(licence) {
   if (licence.startsWith('CC-BY')) {
     const version = licence.split(' ')[1];

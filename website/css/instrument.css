@@ -21,6 +21,9 @@
   height: 0;
   min-height: 100%;
 }
+.dock.plays #demos span {
+  grid-column: 2/-1;
+}
 
 /* The main controls, above the keyboard. */
 .set {
@@ -34,6 +37,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.set input[type='range'] {
+  width: 110px;
 }
 .set button {
   margin-left: auto;
@@ -76,6 +82,7 @@
   font-size: 14px;
   font-weight: 700;
   line-height: 1.15;
+  text-align: center;
 }
 .kb .w:last-of-type {
   border-right: 0;
@@ -92,7 +99,7 @@
   padding-bottom: 5px;
   background: var(--ink);
   color: #fff;
-  font-size: 13px;
+  font-size: 12px;
   transform: translateX(-50%);
 }
 .kb kbd {
@@ -120,7 +127,26 @@
   outline-color: #fff;
 }
 
+/* What is heard, and on narrow screens the buttons that move the keyboard by an octave. */
+.under {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+}
+.under button {
+  display: none;
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--ink);
+  background: none;
+  font-weight: 700;
+}
+.under button:disabled {
+  border-style: dashed;
+}
 #say {
+  flex: 1;
   min-height: 21px;
   font-size: 14px;
   line-height: 1.45;
@@ -215,6 +241,9 @@
   }
   .kb {
     height: 150px;
+  }
+  .under button {
+    display: block;
   }
   #more {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

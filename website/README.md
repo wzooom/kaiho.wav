@@ -81,7 +81,8 @@ An effect gets before-and-after clips. After rendering the demos and running `to
 
 Then copy the clips that `demos.js` names from `out/listen` into `audio/`.
 
-An instrument also gets something to play:
+An instrument is played on the page instead, so it needs no clips. The notes in its
+`plugins/<Name>/demos.json` are what the Play button plays.
 
 1. Put its `.wasm` from `make web` in `instruments/`.
 2. Run `node mkinstruments.cjs instruments instruments.js`.

@@ -6,13 +6,14 @@ import { applyPalette } from './theme.js';
 
 /** Keeps part of the preset above in view, to show that the list scrolls. */
 const PRESET_SCROLL_MARGIN = 44;
+const TAB_SCROLL_MARGIN = 40;
 
 export function drawTabs() {
   const tabs = DEMOS.map(
     ({ name }, index) => `<button data-p="${index}">${escapeHtml(name)}</button>`,
   );
   byId('tabs').innerHTML = `
-    ${tabs.join('')}
+    <div class="plugins">${tabs.join('')}</div>
     <div class="tools">
       <label for="vol">Volume<input type="range" id="vol" min="0" max="100" value="50"></label>
     </div>`;
@@ -20,12 +21,18 @@ export function drawTabs() {
 
 export function showPlayer() {
   applyPalette();
-  document.querySelectorAll('[data-p]').forEach((tab, index) => {
-    tab.setAttribute('aria-pressed', index === state.pluginIndex);
-  });
+  showChosenTab();
   showSwitch();
   showNowPlaying(currentDemo());
   showPresets();
+}
+
+function showChosenTab() {
+  const tabs = document.querySelectorAll('[data-p]');
+  tabs.forEach((tab, index) => tab.setAttribute('aria-pressed', index === state.pluginIndex));
+  // On a narrow screen the tabs scroll sideways. Keep part of the one before in view.
+  const chosen = tabs[state.pluginIndex];
+  chosen.parentElement.scrollLeft = chosen.offsetLeft - TAB_SCROLL_MARGIN;
 }
 
 function showSwitch() {
@@ -58,7 +65,8 @@ function showPresets() {
 }
 
 function presetMarkup(demo, index) {
-  const description = isInstrumentChosen() ? demo.about : demoDescription(demo);
+  // An instrument's title says what its Play button plays, if the demo has notes of its own.
+  const description = isInstrumentChosen() && !demo.notes ? demo.about : demoDescription(demo);
   return `
     <label for="d${index}">
       <input type="radio" name="demo" id="d${index}" value="${index}">

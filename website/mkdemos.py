@@ -1,6 +1,7 @@
 """Builds demos.js, the demos that the page plays and draws: python3 mkdemos.py <folder> <demos.js>
 
-The folder holds data.json and the clips, as tools/listening_page.py makes them. Needs ffmpeg."""
+The folder holds data.json and the clips, as tools/listening_page.py makes them. The notes for
+instruments come from plugins/<Name>/demos.json. Needs ffmpeg."""
 
 import json
 import re
@@ -17,6 +18,7 @@ HIGHEST_GAIN = 2.8
 PLUGIN_KEYS = ("name", "type", "version", "tagline", "description")
 DEMO_KEYS = ("preset", "about", "title", "bpm", "beats", "credit", "licence", "url")
 SIDES = ("on", "off")
+PLUGINS_FOLDER = Path(__file__).resolve().parent.parent / "plugins"
 
 
 def measure_levels(path):
@@ -51,16 +53,43 @@ def describe_demo(demo, levels):
     return description
 
 
+def example_notes(plugin_name):
+    """The notes of each of an instrument's demos: [beat, length in beats, note, velocity]."""
+    path = PLUGINS_FOLDER / plugin_name.replace(" ", "") / "demos.json"
+    return {
+        (demo["preset"], demo.get("title")): sorted(demo["notes"])
+        for demo in json.loads(path.read_text())
+        if "notes" in demo
+    }
+
+
+def describe_instrument_demo(demo, notes):
+    """The page plays the instrument itself, so a demo needs only its notes and peaks to draw."""
+    description = {key: demo[key] for key in DEMO_KEYS}
+    demo_notes = notes.get((demo["preset"], demo["title"]))
+    if demo_notes:
+        description["notes"] = demo_notes
+    description["on"] = {"p": demo["onPeaks"]}
+    return description
+
+
 def describe_plugin(entry, levels):
-    description = {key: entry["plugin"][key] for key in PLUGIN_KEYS}
-    description["demos"] = [describe_demo(demo, levels) for demo in entry["demos"]]
+    plugin = entry["plugin"]
+    description = {key: plugin[key] for key in PLUGIN_KEYS}
+    if plugin["type"] == "instrument":
+        notes = example_notes(plugin["name"])
+        demos = [describe_instrument_demo(demo, notes) for demo in entry["demos"]]
+    else:
+        demos = [describe_demo(demo, levels) for demo in entry["demos"]]
+    description["demos"] = demos
     return json.dumps(description, ensure_ascii=False, separators=(",", ":"))
 
 
 def main():
     folder, output = map(Path, sys.argv[1:3])
     plugins = json.loads((folder / "data.json").read_text())
-    demos = [demo for entry in plugins for demo in entry["demos"]]
+    effects = [entry for entry in plugins if entry["plugin"]["type"] == "effect"]
+    demos = [demo for entry in effects for demo in entry["demos"]]
     files = sorted({file for demo in demos for file in clip_files(demo)})
     with ThreadPoolExecutor(4) as pool:
         measured = pool.map(lambda file: measure_levels(folder / file), files)

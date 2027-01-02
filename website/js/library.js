@@ -6,9 +6,7 @@ import { stopPlaying } from './sound/player.js';
 import { isInstrument, state } from './state.js';
 import { drawLibraryWaveforms } from './waveforms.js';
 
-const RELEASES = [
-  { version: '0.1.0', notes: 'First version. Still to be built and tested on a Mac.' },
-];
+const RELEASES = [{ version: '0.1.0', notes: 'First version. Still to be tried in GarageBand.' }];
 
 export function drawLibrary() {
   byId('list').innerHTML = DEMOS.map(pluginMarkup).join('');
