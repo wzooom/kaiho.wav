@@ -2,6 +2,7 @@
 #pragma once
 #include "IPlug_include_in_plug_hdr.h"
 #include "IControls.h"
+#include "Pulse.h"
 #include "dsp.h"
 #include "event_queue.h"
 #include "guard.h"
@@ -20,6 +21,7 @@ public:
   void ProcessMidiMsg(const iplug::IMidiMsg& msg) override;
 
   float playhead() const { return mPlayhead.load(std::memory_order_relaxed); }
+  const SongPosition& song() const { return mSong; }
   int currentPreset() const;  // -1 once a knob has been moved
   void choosePreset(int preset);
 
@@ -41,6 +43,7 @@ public:
 private:
   void addParam(int index);
   bool matchesPreset(int preset) const;
+  void shareSongPosition(const gs::Transport& transport);
   void readParams(double* values) const;
 
 #if PLUG_CATCHES_NOTES
@@ -55,5 +58,6 @@ private:
   gs::EventQueue mEvents;  // for the next block
   double mSampleRate = 0;  // 0 until OnReset
   int mMaxBlock = 0;
+  SongPosition mSong;
   std::atomic<float> mPlayhead{-1.f};  // written by the audio thread, read by the window
 };

@@ -22,9 +22,8 @@ TYPES = {
     "instrument": {"audio_unit": "aumu", "plug_type": 1, "channel_io": "0-2", "midi_in": 1},
 }
 
-# The window's height in pixels, from top to bottom. core/plugin/Window.h lays it out.
-HEADER_HEIGHT = 64
-HEADER_GAP = 8
+# The window's height in pixels, from top to bottom. core/plugin/Look.h has the same sizes.
+HEADER_HEIGHT = 108
 DISPLAY_HEIGHT = 150
 DISPLAY_GAP = 14
 KNOB_ROW_HEIGHT = 110
@@ -71,9 +70,6 @@ CONFIG_TEMPLATE = """\
 #define PLUG_FPS 60
 #define PLUG_SHARED_RESOURCES 0
 #define PLUG_HOST_RESIZE 0
-#define PLUG_ACCENT_R {red}
-#define PLUG_ACCENT_G {green}
-#define PLUG_ACCENT_B {blue}
 #define AUV2_ENTRY GS_{folder}_Entry
 #define AUV2_ENTRY_STR "GS_{folder}_Entry"
 #define AUV2_FACTORY GS_{folder}_Factory
@@ -90,9 +86,10 @@ CMAKE_TEMPLATE = """\
 project({folder} VERSION {version})
 iplug_add_plugin({folder}
   SOURCES Plugin.cpp Plugin.h resources/resource.h
-  RESOURCES resources/fonts/Roboto-Regular.ttf resources/fonts/Jacquard24-Regular.ttf
+  RESOURCES resources/fonts/HostGrotesk-Medium.ttf resources/fonts/Jacquard24-Regular.ttf
+            resources/img/{folder}@2x.png
   FORMATS ${{GS_FORMATS}})
-target_include_directories(_{folder}-base INTERFACE "{source}" "{core}")
+target_include_directories(_{folder}-base INTERFACE "{source}" "{core}" "{core}/plugin")
 """
 
 
@@ -141,7 +138,7 @@ def count_params(code):
 def window_height(param_count):
     knob_rows = math.ceil(param_count / KNOBS_PER_ROW)
     display = DISPLAY_HEIGHT + DISPLAY_GAP
-    return HEADER_HEIGHT + HEADER_GAP + display + knob_rows * KNOB_ROW_HEIGHT + FOOTER_HEIGHT
+    return HEADER_HEIGHT + display + knob_rows * KNOB_ROW_HEIGHT + FOOTER_HEIGHT
 
 
 class Plugin:
@@ -186,7 +183,6 @@ class Plugin:
         )
 
     def config_header(self):
-        red, green, blue = bytes.fromhex(self.meta["accent"])
         return CONFIG_TEMPLATE.format(
             folder=self.folder,
             quoted_name=quote(self.meta["name"]),
@@ -203,9 +199,6 @@ class Plugin:
             midi_in=self.type["midi_in"],
             catches_notes=int(self.meta.get("catches_notes", False)),
             height=window_height(self.param_count),
-            red=red,
-            green=green,
-            blue=blue,
         )
 
     def info_plist(self):
@@ -253,14 +246,17 @@ class Plugin:
         write_if_changed(project / "names.h", self.names_header())
         write_if_changed(project / "config.h", self.config_header())
         write_if_changed(resources / f"{self.folder}-AU-Info.plist", self.info_plist())
-        for name in ("Plugin.cpp", "Plugin.h", "Window.h", "CaughtNotes.h"):
-            write_if_changed(project / name, (ROOT / "core/plugin" / name).read_text())
+        for path in (ROOT / "core/plugin").glob("Plugin.*"):
+            write_if_changed(project / path.name, path.read_text())
         for name in ("resource.h", "main.rc", "main.rc_mac_dlg", "main.rc_mac_menu"):
             example = (IPLUG_RESOURCES / name).read_text(errors="replace")
             write_if_changed(resources / name, example.replace("IPlugEffect", self.folder))
         (resources / "fonts").mkdir(parents=True, exist_ok=True)
         for font in ROOT.glob("fonts/*.ttf"):
             shutil.copyfile(font, resources / "fonts" / font.name)
+        picture = f"{self.folder}@2x.png"
+        (resources / "img").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / "core/plugin/chrome" / picture, resources / "img" / picture)
         write_if_changed(project / "CMakeLists.txt", self.cmake_lists())
 
 

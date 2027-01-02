@@ -27,4 +27,4 @@ Some presets are named after artists whose sound inspired them. Those artists ha
 
 - [iPlug2](https://github.com/iPlug2/iPlug2), under its own licence
 - Jacquard 24, SIL Open Font License 1.1 (`fonts/Jacquard24-OFL.txt`)
-- Roboto, by Google, Apache License 2.0 (`fonts/Roboto-LICENSE.txt`)
+- Host Grotesk, SIL Open Font License 1.1 (`fonts/HostGrotesk-OFL.txt`)

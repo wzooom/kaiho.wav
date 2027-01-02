@@ -21,11 +21,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS = ROOT / "build/out"
 SCREEN_WIDTH, SCREEN_HEIGHT = 1000, 1000
 
-# These match the sizes in core/plugin/Window.h. The Linux window has a menu bar above ours.
+# These match the sizes in core/plugin/Look.h. The Linux window has a menu bar above ours.
 MENU_BAR = 17
 WINDOW_WIDTH = 720
 EDGE = 24
-CONTROLS_TOP = 72 + 150 + 14
+CONTROLS_TOP = 108 + 150 + 14
 ROW_HEIGHT = 110
 PILL_MIDDLE = 34
 PILL_WIDTH, PILL_HEIGHT = 90, 26

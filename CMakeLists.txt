@@ -21,7 +21,7 @@ endif()
 # whenever something it reads has changed.
 set(generated_dir "${CMAKE_BINARY_DIR}/gen")
 file(GLOB_RECURSE generator_inputs CONFIGURE_DEPENDS
-  plugins/*.json plugins/*.h core/*.h core/*.cpp tools/generate.py)
+  plugins/*.json plugins/*.h core/*.h core/*.cpp core/*.png fonts/*.ttf tools/generate.py)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   ${generator_inputs} brand.json artists.json)
 execute_process(
