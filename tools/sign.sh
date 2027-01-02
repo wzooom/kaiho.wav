@@ -9,7 +9,7 @@ for component in "$1"/*.component; do
   mkdir -p "$licences"
   cp LICENSE "$licences/kaiho.wav.txt"
   cp iPlug2/LICENSE.txt "$licences/iPlug2.txt"
-  cp fonts/Jacquard24-OFL.txt fonts/Roboto-LICENSE.txt "$licences/"
+  cp fonts/Jacquard24-OFL.txt fonts/HostGrotesk-OFL.txt "$licences/"
   codesign --force --sign - "$component"
   codesign --verify --strict "$component"
 done

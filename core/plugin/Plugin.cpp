@@ -105,6 +105,7 @@ void PLUG_CLASS_NAME::ProcessBlock(iplug::sample** inputs, iplug::sample** outpu
   block.frames = nFrames;
   block.params = params;
   block.transport = {GetTempo(), GetPPQPos(), GetTransportIsRunning()};
+  shareSongPosition(block.transport);
   block.events = mEvents.data();
   block.nEvents = mEvents.size();
 
@@ -123,6 +124,12 @@ void PLUG_CLASS_NAME::ProcessBlock(iplug::sample** inputs, iplug::sample** outpu
   if (!mGuard.process(nullptr, outputs, channels, nFrames))
     mDSP.reset(mSampleRate, mMaxBlock);
   mPlayhead.store(float(mDSP.playhead()), std::memory_order_relaxed);
+}
+
+void PLUG_CLASS_NAME::shareSongPosition(const gs::Transport& transport) {
+  mSong.beat.store(transport.beat, std::memory_order_relaxed);
+  mSong.bpm.store(transport.usableBpm(), std::memory_order_relaxed);
+  mSong.isPlaying.store(transport.isRolling(), std::memory_order_relaxed);
 }
 
 void PLUG_CLASS_NAME::readParams(double* values) const {

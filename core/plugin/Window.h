@@ -1,56 +1,16 @@
-// The window every plugin shares, drawn from its tables. Same look as the website:
-// white paper, black ink, one loud colour.
+// The window every plugin shares, drawn from its tables. It has the website's look.
 #pragma once
 #if IPLUG_EDITOR
+#include "ChromeIcon.h"
+#include "Look.h"
+#include "Pearl.h"
 #include "names.h"
 using namespace iplug;
 using namespace igraphics;
 
-namespace look {
-const IColor paper(255, 255, 255, 255);
-const IColor ink(255, 10, 10, 11);
-const IColor dot(255, 214, 214, 219);
-const IColor soft(255, 110, 110, 118);
-const IColor loud(255, PLUG_ACCENT_R, PLUG_ACCENT_G, PLUG_ACCENT_B);
-
-// Sizes in pixels. tools/generate.py works out the window's height from the same ones.
-constexpr float kEdge = 24;
-constexpr float kHeaderTop = 14;
-constexpr float kHeaderHeight = 64;
-constexpr float kDisplayTop = kHeaderHeight + 8;
-constexpr float kDisplayHeight = 150;
-constexpr float kControlsTop = kDisplayTop + kDisplayHeight + 14;
-constexpr float kControlHeight = 104;
-constexpr float kRowHeight = kControlHeight + 6;
-constexpr float kFooterHeight = 26;
-constexpr int kControlsPerRow = 6;
-
-constexpr float kLineHeight = 18;
-constexpr float kLabelHeight = 2 * kLineHeight;  // a control's name, and its value below that
-constexpr float kPillHeight = 34;
-constexpr float kPillRadius = kPillHeight / 2;
-}  // namespace look
-
 inline bool isSwitch(int param) {
   return PluginDSP::kParams[param].kind == gs::Param::Switch;
 }
-
-// The background: white with a grid of dots.
-class Paper final : public IControl {
-public:
-  Paper(const IRECT& bounds) : IControl(bounds) { mIgnoreMouse = true; }
-
-  void Draw(IGraphics& g) override {
-    constexpr float kFirstDot = 10;
-    constexpr float kDotSpacing = 12;
-    g.FillRect(look::paper, mRECT);
-    for (float y = kFirstDot; y < mRECT.B; y += kDotSpacing) {
-      for (float x = kFirstDot; x < mRECT.R; x += kDotSpacing) {
-        g.FillRect(look::dot, IRECT(x, y, x + 1, y + 1));
-      }
-    }
-  }
-};
 
 // The display: PluginDSP::picture for the current knobs, with the playhead moving along it.
 class Curve final : public IControl {
@@ -70,7 +30,7 @@ public:
 
   void Draw(IGraphics& g) override {
     updateParams();
-    g.FillRect(look::ink, mRECT);
+    g.FillRoundRect(look::ink, mRECT, look::kDisplayRadius);
     const IRECT area = mRECT.GetPadded(-12);
     drawCurve(g, area);
     if (mPlayhead >= 0)
@@ -90,7 +50,20 @@ private:
     return changed;
   }
 
+  // The drawing library blends only two colours at a time, so each blend is drawn on its own.
   void drawCurve(IGraphics& g, const IRECT& area) const {
+    constexpr int kBlends = look::kRampColors - 1;
+    for (int i = 0; i < kBlends; ++i) {
+      const IRECT part = area.SubRectHorizontal(kBlends, i);
+      const IPattern blend = IPattern::CreateLinearGradient(
+          part.L, part.T, part.R, part.T, {{look::bright[i], 0}, {look::bright[i + 1], 1}});
+      g.PathClipRegion(part);
+      fillCurve(g, area, blend);
+    }
+    g.PathClipRegion();
+  }
+
+  void fillCurve(IGraphics& g, const IRECT& area, const IPattern& pattern) const {
     constexpr int kSegments = 240;
     g.PathMoveTo(area.L, area.B);
     for (int i = 0; i <= kSegments; ++i) {
@@ -98,7 +71,7 @@ private:
     }
     g.PathLineTo(area.R, area.B);
     g.PathClose();
-    g.PathFill(IPattern(look::loud));
+    g.PathFill(pattern);
   }
 
   void drawPlayhead(IGraphics& g, const IRECT& area) const {
@@ -135,17 +108,19 @@ private:
     constexpr float kMaxAngle = 135;  // degrees either side of straight up
     constexpr float kRingRadius = 24;
     constexpr float kRingThickness = 5;
+    constexpr float kDialRadius = 18;
     const IRECT dial = mRECT.GetReducedFromBottom(look::kLabelHeight).GetCentredInside(52);
     const float x = dial.MW();
     const float y = dial.MH();
     const float angle = -kMaxAngle + 2 * kMaxAngle * float(GetValue());
 
-    g.DrawArc(look::dot, x, y, kRingRadius, -kMaxAngle, kMaxAngle, nullptr, kRingThickness);
+    g.DrawArc(look::ring, x, y, kRingRadius, -kMaxAngle, kMaxAngle, nullptr, kRingThickness);
     if (GetValue() > 0.001) {
       g.DrawArc(look::loud, x, y, kRingRadius, -kMaxAngle, angle, nullptr, kRingThickness);
     }
-    g.FillCircle(look::ink, x, y, 16.5f);
-    g.DrawRadialLine(look::paper, x, y, angle, 5, 14, nullptr, 2.5f);
+    g.FillCircle(look::paper, x, y, kDialRadius);
+    g.DrawCircle(look::ring, x, y, kDialRadius);
+    g.DrawRadialLine(look::ink, x, y, angle, 6, 15, nullptr, 3);
   }
 
   // The value and its unit, with a decimal only where it matters: small values that are not whole.
@@ -176,7 +151,7 @@ public:
     GetParam()->GetDisplay(value);
 
     g.FillRoundRect(lit ? look::loud : look::ink, pill, look::kPillRadius);
-    g.DrawText(IText(14, lit ? look::ink : look::paper), value.Get(), pill);
+    g.DrawText(IText(14, look::paper), value.Get(), pill);
     g.DrawText(IText(14, look::ink), GetParam()->GetName(), label.GetFromTop(look::kLineHeight));
   }
 
@@ -259,17 +234,27 @@ using PluginDisplay = CaughtNotes;
 using PluginDisplay = Curve;
 #endif
 
+inline IRECT iconArea(const IRECT& window) {
+  constexpr float kLeft = 8;
+  const float top = (look::kHeaderHeight - ChromeIcon::kSize) / 2;
+  return IRECT::MakeXYWH(window.L + kLeft, window.T + top, ChromeIcon::kSize, ChromeIcon::kSize);
+}
+
+// The chrome piece, the name and the presets.
 inline void addHeader(PLUG_CLASS_NAME& plugin, IGraphics* graphics, const IRECT& window) {
-  const IRECT header = window.GetPadded(-look::kEdge, -look::kHeaderTop, -look::kEdge, 0)
-                           .GetFromTop(look::kHeaderHeight - look::kHeaderTop);
-  const IText titleText(46, look::ink, "Title", EAlign::Near, EVAlign::Middle);
-  const IRECT presets = header.GetFromRight(300).GetMidVPadded(look::kPillHeight / 2);
-  graphics->AttachControl(new ITextControl(header.GetFromLeft(300), PLUG_NAME, titleText));
+  const IRECT header = window.GetFromTop(look::kHeaderHeight).GetHPadded(-look::kEdge);
+  const IRECT icon = iconArea(window);
+  const IRECT title = header.GetReducedFromLeft(icon.R - header.L + 8);
+  const IRECT presets = header.GetFromRight(270).GetMidVPadded(look::kPillHeight / 2);
+  const IText titleText(56, look::ink, "Title", EAlign::Near, EVAlign::Middle);
+  const IBitmap film = graphics->LoadBitmap(BUNDLE_NAME ".png");
+  graphics->AttachControl(new ChromeIcon(icon, film, plugin.song()));
+  graphics->AttachControl(new ITextControl(title, PLUG_NAME, titleText));
   graphics->AttachControl(new Presets(presets, plugin));
 }
 
 inline void addDisplay(PLUG_CLASS_NAME& plugin, IGraphics* graphics, const IRECT& window) {
-  const IRECT display = window.GetReducedFromTop(look::kDisplayTop)
+  const IRECT display = window.GetReducedFromTop(look::kHeaderHeight)
                             .GetFromTop(look::kDisplayHeight)
                             .GetHPadded(-look::kEdge);
   graphics->AttachControl(new PluginDisplay(display, plugin));
@@ -298,20 +283,21 @@ inline void addControls(IGraphics* graphics, const IRECT& window) {
 
 inline void addFooter(IGraphics* graphics, const IRECT& window) {
   const IRECT footer = window.GetFromBottom(look::kFooterHeight).GetHPadded(-look::kEdge);
-  const IText versionText(12, look::soft, "Roboto-Regular", EAlign::Far);
+  const IText versionText(12, look::soft, DEFAULT_FONT, EAlign::Far);
   graphics->AttachControl(new ITextControl(footer, PLUG_MFR "  " PLUG_VERSION_STR, versionText));
   if (names::kHasArtists) {
-    const IText artistText(11, look::soft, "Roboto-Regular", EAlign::Near);
+    const IText artistText(11, look::soft, DEFAULT_FONT, EAlign::Near);
     graphics->AttachControl(new ITextControl(footer, names::kArtistNote, artistText));
   }
 }
 
 inline void layoutWindow(PLUG_CLASS_NAME& plugin, IGraphics* graphics) {
   graphics->AttachCornerResizer(EUIResizerMode::Scale, false);
-  graphics->LoadFont("Roboto-Regular", "Roboto-Regular.ttf");
+  graphics->LoadFont(DEFAULT_FONT, "HostGrotesk-Medium.ttf");
   graphics->LoadFont("Title", "Jacquard24-Regular.ttf");
   const IRECT window = graphics->GetBounds();
-  graphics->AttachControl(new Paper(window));
+  const IRECT icon = iconArea(window);
+  graphics->AttachControl(new Pearl(window, icon.MW(), icon.MH(), plugin.song()));
   addHeader(plugin, graphics, window);
   addDisplay(plugin, graphics, window);
   addControls(graphics, window);

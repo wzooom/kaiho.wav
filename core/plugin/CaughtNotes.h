@@ -2,7 +2,7 @@
 // out, or saved, as a MIDI file.
 #pragma once
 #if IPLUG_EDITOR && PLUG_CATCHES_NOTES
-#include "Plugin.h"
+#include "Look.h"
 #include <filesystem>
 using namespace iplug;
 using namespace igraphics;
@@ -35,9 +35,9 @@ public:
   void Draw(IGraphics& g) override {
     const PLUG_CLASS_NAME::NotesLock lock(mPlugin.notesMutex());
     const catcher::Caught& caught = mPlugin.listener().caught();
-    const IText leftText(14, look::paper, "Roboto-Regular", EAlign::Near);
-    const IText actionText(14, look::loud, "Roboto-Regular", EAlign::Far);
-    g.FillRect(look::ink, mRECT);
+    const IText leftText(14, look::paper, DEFAULT_FONT, EAlign::Near);
+    const IText actionText(14, look::bright[1], DEFAULT_FONT, EAlign::Far);
+    g.FillRoundRect(look::ink, mRECT, look::kDisplayRadius);
     g.DrawText(leftText, mStatus.c_str(), mTopLine);
     if (caught.notes.empty()) {
       g.DrawText(IText(17, look::paper), mMessage.c_str(), mNotesArea);
@@ -119,7 +119,7 @@ private:
       const float width = std::max(2.f, mNotesArea.W() * float(note.length / beats) - 1);
       const float top = mNotesArea.B - height * (note.pitch - bottom + 1);
       const IRECT bar = IRECT::MakeXYWH(left, top, width, std::max(2.f, height - 1));
-      g.FillRect(note.isHarmony ? look::soft : look::loud, bar.Intersect(mNotesArea));
+      g.FillRect(note.isHarmony ? look::bright[2] : look::bright[1], bar.Intersect(mNotesArea));
     }
   }
 
