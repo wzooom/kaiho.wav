@@ -162,7 +162,10 @@ private:
 // Click for a menu, or flip if there are only two states.
 class Pick final : public IControl {
 public:
-  Pick(const IRECT& bounds, int param) : IControl(bounds, param) {}
+  Pick(const IRECT& bounds, int param) : IControl(bounds, param) {
+    DisablePrompt(false);      // iPlug2 leaves menus off unless asked
+    mDblAsSingleClick = true;  // so that quick clicks all count
+  }
 
   void Draw(IGraphics& g) override {
     const IRECT pill = mRECT.GetReducedFromBottom(look::kLabelHeight)
@@ -190,7 +193,9 @@ public:
 // The preset name, with an arrow on each side. Clicking the name opens a menu.
 class Presets final : public IControl {
 public:
-  Presets(const IRECT& bounds, PLUG_CLASS_NAME& plugin) : IControl(bounds), mPlugin(plugin) {}
+  Presets(const IRECT& bounds, PLUG_CLASS_NAME& plugin) : IControl(bounds), mPlugin(plugin) {
+    mDblAsSingleClick = true;  // so that quick clicks on an arrow all count
+  }
 
   bool IsDirty() override {
     const int current = mPlugin.currentPreset();

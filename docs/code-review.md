@@ -37,6 +37,7 @@ If the fixes are more than small ones, get them reviewed too.
 
     tools/lint.sh              formatting, every change
     make check-all             plugin, core or tools changes
+    tools/window_check.py      core/plugin changes: clicks every menu and switch
     WASI_SDK=<folder> make web plugin, core or web changes
     node website/test.cjs      website changes (see website/README.md)
 
